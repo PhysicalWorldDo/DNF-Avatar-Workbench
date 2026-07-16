@@ -8,7 +8,9 @@ import {
   addAssetToQueue,
   blockingCanvasItems,
   classifyImportPaths,
+  clearDyeColorOverride,
   createEmptyProject,
+  defaultDyeRecipe,
   exportActionLabel,
   frameRangeLabel,
   groupBrowserItemsByNpk,
@@ -16,10 +18,12 @@ import {
   removeQueueItem,
   recomputeProjectCanvas,
   reorderQueueItem,
+  setDyeColorOverride,
   updateQueueItem,
   visibleFrameCount,
   wardrobeGroupOptions,
   type Asset,
+  type DyeRecipe,
   type ExportTarget,
   type Project,
   type QueueItem,
@@ -44,6 +48,10 @@ type NpkImportProgress = {
   path: string;
   completed: number;
   total: number;
+};
+type DyeColorBlock = {
+  source: [number, number, number, number];
+  pixelCount: number;
 };
 type PreviewPayload = {
   frameIndex: number;
@@ -80,7 +88,7 @@ type BrowserItem = {
   npkPath?: string;
   entryIndex?: number;
 };
-type DyeScope = "all" | "slot" | "img";
+type DyeScope = "all" | "img";
 
 const root = document.querySelector<HTMLDivElement>("#app");
 if (!root) throw new Error("missing #app");
@@ -101,6 +109,16 @@ let previewTimer = 0;
 let previewGeneration = 0;
 let playTimer = 0;
 let dyeScope: DyeScope = "all";
+let dyeDraft: DyeRecipe | null = null;
+let dyeDraftDirty = false;
+let dyeDraftContext = "";
+let dyeContextMixed = false;
+let dyeColorBlocks: DyeColorBlock[] = [];
+let dyeColorBlocksAssetId = "";
+let dyeColorBlocksLoading = false;
+let dyeColorBlocksError = "";
+let dyeColorBlockRequest = 0;
+let selectedDyeBlockKey = "";
 let wardrobeLoaded = false;
 let wardrobeStore: WardrobeStore = { schemaVersion: 1, cards: [] };
 let selectedWardrobeId = "";
@@ -128,6 +146,22 @@ function escapeHtml(value: unknown): string {
 
 function makeId(prefix: string): string {
   return `${prefix}-${globalThis.crypto.randomUUID()}`;
+}
+
+function rgbToHex(rgb: [number, number, number]): string {
+  return `#${rgb.map((channel) => Math.max(0, Math.min(255, Math.round(channel))).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function rgbaKey(rgba: [number, number, number, number]): string {
+  return rgba.join(",");
+}
+
+function rgbaCss(rgba: [number, number, number, number]): string {
+  return `rgba(${rgba[0]},${rgba[1]},${rgba[2]},${rgba[3] / 255})`;
+}
+
+function cloneDye(recipe: DyeRecipe | null): DyeRecipe | null {
+  return recipe ? structuredClone(recipe) : null;
 }
 
 function setStatus(message: string, state: "ready" | "busy" | "error" = "ready"): void {
@@ -557,26 +591,27 @@ function schedulePreview(target: "main" | "dye" = "main"): void {
 }
 
 async function refreshPreview(target: "main" | "dye", generation: number): Promise<void> {
-  const image = el<HTMLImageElement>(target === "main" ? "preview-image" : "dye-preview-image");
-  const empty = el(target === "main" ? "preview-empty" : "dye-preview-empty");
-  const previewProject = target === "dye" ? projectWithPendingDye() : project;
-  if (!previewProject.queue.some((item) => item.visible) || blockingCanvasItems(previewProject).length) {
+  if (target === "dye") {
+    await refreshDyeComparison(generation);
+    return;
+  }
+  const image = el<HTMLImageElement>("preview-image");
+  const empty = el("preview-empty");
+  if (!project.queue.some((item) => item.visible) || blockingCanvasItems(project).length) {
     image.classList.remove("visible");
     empty.classList.remove("hidden");
     return;
   }
   try {
     const preview = await invoke<PreviewPayload>("preview_project_frame", {
-      project: previewProject,
+      project,
       frameIndex: currentFrame,
     });
     if (generation !== previewGeneration) return;
     image.src = preview.dataUrl;
     image.classList.add("visible");
     empty.classList.add("hidden");
-    if (target === "main") {
-      el("preview-subtitle").textContent = `${preview.width}×${preview.height} · 第 ${preview.frameIndex} 帧`;
-    }
+    el("preview-subtitle").textContent = `${preview.width}×${preview.height} · 第 ${preview.frameIndex} 帧`;
   } catch (error) {
     if (generation !== previewGeneration) return;
     image.classList.remove("visible");
@@ -585,43 +620,313 @@ async function refreshPreview(target: "main" | "dye", generation: number): Promi
   }
 }
 
+async function refreshDyeComparison(generation: number): Promise<void> {
+  const originalImage = el<HTMLImageElement>("dye-original-image");
+  const resultImage = el<HTMLImageElement>("dye-result-image");
+  const empty = el("dye-preview-empty");
+  const frameCount = visibleFrameCount(project);
+  if (
+    frameCount <= 0 ||
+    !project.queue.some((item) => item.visible) ||
+    blockingCanvasItems(project).length
+  ) {
+    originalImage.classList.remove("visible");
+    resultImage.classList.remove("visible");
+    empty.classList.remove("hidden");
+    return;
+  }
+  try {
+    const [original, result] = await Promise.all([
+      invoke<PreviewPayload>("preview_project_frame", {
+        project: projectWithOriginalDyeScope(),
+        frameIndex: currentFrame,
+      }),
+      invoke<PreviewPayload>("preview_project_frame", {
+        project: projectWithDyeDraft(),
+        frameIndex: currentFrame,
+      }),
+    ]);
+    if (generation !== previewGeneration) return;
+    originalImage.src = original.dataUrl;
+    resultImage.src = result.dataUrl;
+    originalImage.classList.add("visible");
+    resultImage.classList.add("visible");
+    empty.classList.add("hidden");
+  } catch (error) {
+    if (generation !== previewGeneration) return;
+    originalImage.classList.remove("visible");
+    resultImage.classList.remove("visible");
+    empty.classList.remove("hidden");
+    setStatus(String(error), "error");
+  }
+}
+
+function selectedDyeItem(): QueueItem | undefined {
+  return project.queue.find((item) => item.instanceId === selectedDyeInstance)
+    ?? project.queue[0];
+}
+
 function affectedDyeItems(): QueueItem[] {
-  const selected = project.queue.find((item) => item.instanceId === selectedDyeInstance) ?? project.queue[0];
-  if (!selected) return [];
-  if (dyeScope === "all") return project.queue.filter((item) => item.visible && !item.locked);
-  if (dyeScope === "slot") return project.queue.filter((item) => item.visible && !item.locked && item.slot === selected.slot);
-  return project.queue.filter((item) => item.visible && !item.locked && item.instanceId === selected.instanceId);
+  if (dyeScope === "all") return project.queue.filter((item) => !item.locked);
+  const selected = selectedDyeItem();
+  return selected && !selected.locked ? [selected] : [];
 }
 
-function pendingDye(): QueueItem["dye"] {
-  const rgb = hexToRgb(el<HTMLInputElement>("dye-color").value);
-  if (!rgb) return null;
-  return { color: rgb, strength: Number(el<HTMLInputElement>("dye-strength").value) / 100 };
+function dyeContextSignature(): string {
+  const target = dyeScope === "img" ? selectedDyeItem()?.instanceId ?? "" : "all";
+  const recipes = affectedDyeItems()
+    .map((item) => `${item.instanceId}:${JSON.stringify(item.dye)}`)
+    .join("|");
+  return `${dyeScope}:${target}:${recipes}`;
 }
 
-function projectWithPendingDye(): Project {
+function syncDyeDraftContext(): void {
+  const signature = dyeContextSignature();
+  if (signature === dyeDraftContext) return;
+  dyeDraftContext = signature;
+  const affected = affectedDyeItems();
+  const recipes = affected.map((item) => JSON.stringify(item.dye));
+  dyeContextMixed = recipes.length > 1 && recipes.some((recipe) => recipe !== recipes[0]);
+  dyeDraft = dyeContextMixed ? null : cloneDye(affected[0]?.dye ?? null);
+  dyeDraftDirty = false;
+}
+
+function invalidateDyeDraftContext(): void {
+  dyeDraftContext = "";
+}
+
+function resetDyeColorBlockCache(): void {
+  dyeColorBlockRequest += 1;
+  dyeColorBlocks = [];
+  dyeColorBlocksAssetId = "";
+  dyeColorBlocksLoading = false;
+  dyeColorBlocksError = "";
+  selectedDyeBlockKey = "";
+}
+
+function projectWithOriginalDyeScope(): Project {
   const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
-  const dye = pendingDye();
   return {
     ...project,
-    queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye } : item),
+    queue: project.queue.map((item) =>
+      affected.has(item.instanceId) ? { ...item, dye: null } : item),
   };
 }
 
+function projectWithDyeDraft(): Project {
+  if (!dyeDraftDirty) return project;
+  const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
+  return {
+    ...project,
+    queue: project.queue.map((item) =>
+      affected.has(item.instanceId) ? { ...item, dye: cloneDye(dyeDraft) } : item),
+  };
+}
+
+function updateDyeDraft(update: Partial<DyeRecipe>, activateColor = false): void {
+  const recipe = cloneDye(dyeDraft) ?? {
+    ...defaultDyeRecipe(),
+    strength: activateColor ? 1 : 0,
+  };
+  dyeDraft = { ...recipe, ...update };
+  dyeDraftDirty = true;
+  renderDye();
+}
+
+function recipeHasEffect(recipe: DyeRecipe | null): boolean {
+  return Boolean(recipe && (
+    recipe.strength > 0 ||
+    recipe.brightness !== 0 ||
+    recipe.hue !== 0 ||
+    recipe.saturation !== 0 ||
+    recipe.lightness !== 0 ||
+    recipe.contrast !== 0 ||
+    recipe.exactOverrides.length > 0
+  ));
+}
+
+function selectedDyeAsset(): Asset | undefined {
+  const item = selectedDyeItem();
+  return item && project.assets.find((asset) => asset.id === item.assetId);
+}
+
+async function ensureDyeColorBlocks(): Promise<void> {
+  if (dyeScope !== "img") return;
+  const asset = selectedDyeAsset();
+  if (!asset || asset.id === dyeColorBlocksAssetId) return;
+  const request = ++dyeColorBlockRequest;
+  dyeColorBlocksAssetId = asset.id;
+  dyeColorBlocks = [];
+  dyeColorBlocksLoading = true;
+  dyeColorBlocksError = "";
+  selectedDyeBlockKey = "";
+  renderDyeColorBlocks();
+  try {
+    const blocks = await invoke<DyeColorBlock[]>("inspect_asset_color_blocks", { asset });
+    if (request !== dyeColorBlockRequest || selectedDyeAsset()?.id !== asset.id) return;
+    dyeColorBlocks = blocks;
+    dyeColorBlocksLoading = false;
+    selectedDyeBlockKey = blocks[0] ? rgbaKey(blocks[0].source) : "";
+    renderDye();
+  } catch (error) {
+    if (request !== dyeColorBlockRequest) return;
+    dyeColorBlocksLoading = false;
+    dyeColorBlocksError = String(error);
+    renderDye();
+  }
+}
+
+function selectedDyeColorBlock(): DyeColorBlock | undefined {
+  return dyeColorBlocks.find((block) => rgbaKey(block.source) === selectedDyeBlockKey);
+}
+
+function dyeTargetForBlock(block: DyeColorBlock): [number, number, number, number] {
+  return dyeDraft?.exactOverrides.find((override) =>
+    rgbaKey(override.source) === rgbaKey(block.source))?.target ?? block.source;
+}
+
+function renderDyeColorBlocks(): void {
+  const section = el("dye-exact-section");
+  const list = el("dye-color-block-list");
+  const editor = el("dye-block-editor");
+  section.classList.toggle("hidden", dyeScope !== "img");
+  if (dyeScope !== "img") return;
+  if (dyeColorBlocksLoading) {
+    list.innerHTML = `<div class="empty-block">正在解析首个有效帧的色块…</div>`;
+    editor.classList.add("hidden");
+    return;
+  }
+  if (dyeColorBlocksError) {
+    list.innerHTML = `<div class="empty-block">${escapeHtml(dyeColorBlocksError)}</div>`;
+    editor.classList.add("hidden");
+    return;
+  }
+  if (!dyeColorBlocks.length) {
+    list.innerHTML = `<div class="empty-block">无可精确处理的非透明色块</div>`;
+    editor.classList.add("hidden");
+    return;
+  }
+  if (!selectedDyeColorBlock()) selectedDyeBlockKey = rgbaKey(dyeColorBlocks[0].source);
+  list.innerHTML = dyeColorBlocks.map((block) => {
+    const target = dyeTargetForBlock(block);
+    const key = rgbaKey(block.source);
+    return `<button
+      class="dye-color-block ${key === selectedDyeBlockKey ? "active" : ""} ${target[3] === 0 ? "transparent-target" : ""}"
+      data-dye-block="${key}"
+      style="--block-color:${rgbaCss(target)}"
+      title="RGBA ${key} · ${block.pixelCount} 像素"
+    ></button>`;
+  }).join("");
+  const block = selectedDyeColorBlock();
+  if (!block) {
+    editor.classList.add("hidden");
+    return;
+  }
+  const target = dyeTargetForBlock(block);
+  editor.classList.remove("hidden");
+  el("dye-block-source-swatch").style.setProperty("--block-source", rgbaCss(block.source));
+  el("dye-block-source-value").textContent = block.source.join(", ");
+  el<HTMLInputElement>("dye-block-color").value = rgbToHex([target[0], target[1], target[2]]);
+  el<HTMLInputElement>("dye-block-alpha").value = String(target[3]);
+  el("dye-block-alpha-value").textContent = String(target[3]);
+}
+
+function updateSelectedDyeBlockTarget(
+  update: Partial<{ rgb: [number, number, number]; alpha: number }>,
+): void {
+  const block = selectedDyeColorBlock();
+  if (!block) return;
+  const current = dyeTargetForBlock(block);
+  const rgb = update.rgb ?? [current[0], current[1], current[2]];
+  const alpha = Math.max(0, Math.min(255, Math.round(update.alpha ?? current[3])));
+  const recipe = cloneDye(dyeDraft) ?? { ...defaultDyeRecipe(), strength: 0 };
+  dyeDraft = setDyeColorOverride(
+    recipe,
+    block.source,
+    [rgb[0], rgb[1], rgb[2], alpha],
+  );
+  dyeDraftDirty = true;
+  renderDye();
+}
+
+function restoreSelectedDyeBlock(): void {
+  const block = selectedDyeColorBlock();
+  if (!block || !dyeDraft) return;
+  const recipe = clearDyeColorOverride(dyeDraft, block.source);
+  dyeDraft = recipeHasEffect(recipe) ? recipe : null;
+  dyeDraftDirty = true;
+  renderDye();
+}
+
+function renderDyeFrameControls(): void {
+  const frameCount = visibleFrameCount(project);
+  currentFrame = Math.min(currentFrame, Math.max(0, frameCount - 1));
+  const slider = el<HTMLInputElement>("dye-frame-slider");
+  slider.max = String(Math.max(0, frameCount - 1));
+  slider.value = String(currentFrame);
+  el("dye-frame-readout").textContent = frameRangeLabel(currentFrame, frameCount);
+}
+
 function renderDye(): void {
-  if (!selectedDyeInstance) selectedDyeInstance = project.queue[0]?.instanceId ?? "";
+  if (!project.queue.some((item) => item.instanceId === selectedDyeInstance)) {
+    selectedDyeInstance = project.queue[0]?.instanceId ?? "";
+  }
+  syncDyeDraftContext();
+  document.querySelectorAll<HTMLButtonElement>("[data-dye-scope]").forEach((button) =>
+    button.classList.toggle("active", button.dataset.dyeScope === dyeScope));
+
   const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
-  const list = el("dye-target-list");
-  list.innerHTML = project.queue.length ? project.queue.map((item) => `
-    <button class="dye-target ${item.instanceId === selectedDyeInstance ? "active" : ""}" data-dye-target="${item.instanceId}">
+  el("dye-target-list").innerHTML = project.queue.length ? project.queue.map((item) => `
+    <button
+      class="dye-target ${item.instanceId === selectedDyeInstance ? "active" : ""}"
+      data-dye-target="${item.instanceId}"
+      ${item.locked ? "disabled" : ""}
+    >
       <strong>${escapeHtml(assetMap.get(item.assetId)?.displayName ?? "资源缺失")}</strong><br>
-      <small>${escapeHtml(item.slot)} · ${item.dye ? "已染色" : "原色"}</small>
+      <small>${escapeHtml(item.slot)} · ${item.dye ? "已染色" : "原色"}${item.locked ? " · 已锁定" : ""}</small>
     </button>`).join("") : `<div class="empty-block">拼合队列为空</div>`;
+
+  const recipe = cloneDye(dyeDraft) ?? defaultDyeRecipe();
+  el<HTMLInputElement>("dye-color").value = rgbToHex(recipe.color);
+  el<HTMLInputElement>("dye-strength").value = String(Math.round(recipe.strength * 100));
+  el("dye-strength-value").textContent = `${Math.round(recipe.strength * 100)}%`;
+  for (const [id, value, suffix] of [
+    ["brightness", recipe.brightness, ""],
+    ["hue", recipe.hue, "°"],
+    ["saturation", recipe.saturation, ""],
+    ["lightness", recipe.lightness, ""],
+    ["contrast", recipe.contrast, ""],
+  ] as const) {
+    el<HTMLInputElement>(`dye-${id}`).value = String(value);
+    el(`dye-${id}-value`).textContent = `${value}${suffix}`;
+  }
+  el<HTMLInputElement>("dye-preserve-luminance").checked = recipe.preserveLuminance;
+
+  document.querySelectorAll<HTMLButtonElement>("[data-dye-preset]").forEach((button) => {
+    const rgb = button.dataset.rgb?.split(",").map(Number);
+    const active = button.dataset.dyePreset === "original"
+      ? !dyeDraft && !dyeContextMixed
+      : Boolean(dyeDraft && recipe.strength > 0 && rgb?.length === 3 &&
+        rgb.every((channel, index) => channel === recipe.color[index]));
+    button.classList.toggle("active", active);
+  });
+
   const affected = affectedDyeItems();
-  el("dye-effect-summary").textContent = affected.length
-    ? `当前范围影响 ${affected.length} 个 IMG；Alpha 保持不变，颜色将烘焙进最终一个 IMG。`
-    : "当前没有可染色目标";
-  el("dye-strength-value").textContent = `${el<HTMLInputElement>("dye-strength").value}%`;
+  const summary = !affected.length
+    ? "当前没有可染色目标；锁定图层需要先解锁。"
+    : dyeDraftDirty
+      ? `正在预览未应用草稿；将影响 ${affected.length} 个 IMG。`
+      : dyeContextMixed
+        ? `当前 ${affected.length} 个 IMG 使用不同染色；修改任一参数后才会统一预览。`
+        : dyeDraft
+          ? `当前范围已有染色；右侧参数显示已应用值。`
+          : `当前范围保持原色；进入本页不会自动染色。`;
+  el("dye-effect-summary").textContent = summary;
+  el<HTMLButtonElement>("apply-dye").disabled = !affected.length || !dyeDraftDirty;
+  el<HTMLButtonElement>("reset-dye").disabled = !affected.length;
+  renderDyeFrameControls();
+  renderDyeColorBlocks();
+  if (dyeScope === "img") void ensureDyeColorBlocks();
   if (currentPage === "dye") schedulePreview("dye");
 }
 
@@ -703,6 +1008,7 @@ function importSelectionPaths(value: string | string[] | null): string[] {
 
 function rememberInspection(inspected: AssetInspection, sourcePath: string): void {
   inspected.asset.slot = inferSlot(inspected.asset.logicalPath || sourcePath);
+  if (inspected.asset.id === dyeColorBlocksAssetId) resetDyeColorBlockCache();
   project = addAssetToLibrary(project, inspected.asset);
   if (inspected.thumbnailDataUrl) thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
   else thumbnails.delete(inspected.asset.id);
@@ -872,6 +1178,9 @@ async function openProject(): Promise<void> {
     selectedBrowserKey = "";
     selectedAssetId = "";
     selectedQueueId = project.queue[0]?.instanceId ?? "";
+    selectedDyeInstance = selectedQueueId;
+    invalidateDyeDraftContext();
+    resetDyeColorBlockCache();
     currentFrame = 0;
     setDirty(false);
     renderAll();
@@ -973,6 +1282,9 @@ function attachEvents(): void {
     selectedBrowserKey = "";
     selectedAssetId = "";
     selectedQueueId = "";
+    selectedDyeInstance = "";
+    invalidateDyeDraftContext();
+    resetDyeColorBlockCache();
     currentFrame = 0;
     setDirty(false);
     renderAll();
@@ -1103,36 +1415,118 @@ function attachEvents(): void {
       if (!count) return;
       currentFrame = (currentFrame + 1) % count;
       renderSummary();
+      if (currentPage === "dye") renderDyeFrameControls();
       schedulePreview(currentPage === "dye" ? "dye" : "main");
     }, 100);
   });
   document.querySelectorAll<HTMLButtonElement>("[data-dye-scope]").forEach((button) =>
     button.addEventListener("click", () => {
       dyeScope = button.dataset.dyeScope as DyeScope;
-      document.querySelectorAll("[data-dye-scope]").forEach((item) => item.classList.toggle("active", item === button));
+      invalidateDyeDraftContext();
       renderDye();
     }));
   el("dye-target-list").addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-dye-target]");
     if (!target) return;
     selectedDyeInstance = target.dataset.dyeTarget ?? "";
+    invalidateDyeDraftContext();
     renderDye();
   });
-  el("dye-color").addEventListener("input", () => renderDye());
-  el("dye-strength").addEventListener("input", () => renderDye());
+  el("dye-preset-grid").addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-dye-preset]");
+    if (!button) return;
+    if (button.dataset.dyePreset === "original") {
+      dyeDraft = null;
+      dyeDraftDirty = true;
+      renderDye();
+      return;
+    }
+    const channels = button.dataset.rgb?.split(",").map(Number);
+    if (!channels || channels.length !== 3) return;
+    updateDyeDraft({
+      color: [channels[0], channels[1], channels[2]],
+      strength: 1,
+    }, true);
+  });
+  el<HTMLInputElement>("dye-color").addEventListener("input", (event) => {
+    const rgb = hexToRgb((event.target as HTMLInputElement).value);
+    if (rgb) updateDyeDraft({ color: rgb }, true);
+  });
+  const bindDyeNumber = (
+    id: string,
+    key: keyof Pick<DyeRecipe, "strength" | "brightness" | "hue" | "saturation" | "lightness" | "contrast">,
+    divisor = 1,
+    activateColor = false,
+  ) => {
+    el<HTMLInputElement>(id).addEventListener("input", (event) => {
+      const value = Number((event.target as HTMLInputElement).value) / divisor;
+      updateDyeDraft({ [key]: value } as Partial<DyeRecipe>, activateColor);
+    });
+  };
+  bindDyeNumber("dye-strength", "strength", 100, true);
+  bindDyeNumber("dye-brightness", "brightness");
+  bindDyeNumber("dye-hue", "hue");
+  bindDyeNumber("dye-saturation", "saturation");
+  bindDyeNumber("dye-lightness", "lightness");
+  bindDyeNumber("dye-contrast", "contrast");
+  el<HTMLInputElement>("dye-preserve-luminance").addEventListener("change", (event) => {
+    updateDyeDraft({ preserveLuminance: (event.target as HTMLInputElement).checked });
+  });
+  el("dye-color-block-list").addEventListener("click", (event) => {
+    const block = (event.target as HTMLElement).closest<HTMLElement>("[data-dye-block]");
+    if (!block) return;
+    selectedDyeBlockKey = block.dataset.dyeBlock ?? "";
+    renderDyeColorBlocks();
+  });
+  el<HTMLInputElement>("dye-block-color").addEventListener("input", (event) => {
+    const rgb = hexToRgb((event.target as HTMLInputElement).value);
+    if (rgb) updateSelectedDyeBlockTarget({ rgb });
+  });
+  el<HTMLInputElement>("dye-block-alpha").addEventListener("input", (event) => {
+    updateSelectedDyeBlockTarget({ alpha: Number((event.target as HTMLInputElement).value) });
+  });
+  el("dye-block-transparent").addEventListener("click", () => {
+    updateSelectedDyeBlockTarget({ alpha: 0 });
+  });
+  el("dye-block-restore").addEventListener("click", restoreSelectedDyeBlock);
+  el<HTMLInputElement>("dye-frame-slider").addEventListener("input", (event) => {
+    currentFrame = Number((event.target as HTMLInputElement).value);
+    renderSummary();
+    renderDyeFrameControls();
+    schedulePreview("dye");
+  });
+  el("dye-previous-frame").addEventListener("click", () => {
+    currentFrame = Math.max(0, currentFrame - 1);
+    renderSummary();
+    renderDyeFrameControls();
+    schedulePreview("dye");
+  });
+  el("dye-next-frame").addEventListener("click", () => {
+    currentFrame = Math.min(Math.max(0, visibleFrameCount(project) - 1), currentFrame + 1);
+    renderSummary();
+    renderDyeFrameControls();
+    schedulePreview("dye");
+  });
   el("apply-dye").addEventListener("click", () => {
-    const dye = pendingDye();
     const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
-    project = { ...project, queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye } : item) };
+    if (!affected.size || !dyeDraftDirty) return;
+    const dye = recipeHasEffect(dyeDraft) ? cloneDye(dyeDraft) : null;
+    project = {
+      ...project,
+      queue: project.queue.map((item) =>
+        affected.has(item.instanceId) ? { ...item, dye: cloneDye(dye) } : item),
+    };
+    invalidateDyeDraftContext();
     setDirty();
     renderAll();
     toast(`染色已应用到 ${affected.size} 个 IMG。`);
   });
   el("reset-dye").addEventListener("click", () => {
-    const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
-    project = { ...project, queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye: null } : item) };
-    setDirty();
-    renderAll();
+    if (!affectedDyeItems().length) return;
+    dyeDraft = null;
+    dyeDraftDirty = true;
+    renderDye();
+    toast("已在预览中恢复原色；点击“应用染色”后写入项目。");
   });
   el("wardrobe-search").addEventListener("input", renderWardrobe);
   el("wardrobe-group-list").addEventListener("click", (event) => {
@@ -1171,6 +1565,9 @@ function attachEvents(): void {
     projectPath = "";
     expandedNpkSourceKeys.clear();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
+    selectedDyeInstance = selectedQueueId;
+    invalidateDyeDraftContext();
+    resetDyeColorBlockCache();
     currentFrame = 0;
     setDirty();
     renderAll();

@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+const DYE_COLOR_BLOCK_LIMIT: usize = 512;
+
 #[derive(Debug, Error)]
 pub enum WorkbenchError {
     #[error("project validation failed: {0}")]
@@ -802,6 +804,7 @@ pub fn inspect_asset_color_blocks(asset: &Asset) -> Result<Vec<DyeColorBlock>, W
                 .cmp(&left.pixel_count)
                 .then_with(|| left.source.cmp(&right.source))
         });
+        blocks.truncate(DYE_COLOR_BLOCK_LIMIT);
         return Ok(blocks);
     }
     Ok(Vec::new())
