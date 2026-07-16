@@ -1,10 +1,14 @@
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Cursor, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use dnf_assets::{NpkEntryIndex, NpkIndexError};
+use dnflib::{Compression, DnfLibError, ImageFormat, Img, ImgBuilder, NpkBuilder};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -19,10 +23,26 @@ pub enum WorkbenchError {
     OutputExists(String),
     #[error("image dimensions or buffer size overflow")]
     SizeOverflow,
+    #[error("IMG contains no frames")]
+    EmptyImg,
+    #[error("IMG frames do not share one logical canvas")]
+    InconsistentCanvas,
+    #[error("NPK entry {0} is outside the archive index")]
+    EntryOutOfRange(usize),
+    #[error("NPK entry {0} is not an IMG resource")]
+    NotImgEntry(usize),
+    #[error("unsafe NPK IMG entry path")]
+    UnsafeEntryPath,
+    #[error("export verification failed: {0}")]
+    Verification(String),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    DnfLib(#[from] DnfLibError),
+    #[error(transparent)]
+    NpkIndex(#[from] NpkIndexError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -158,6 +178,39 @@ pub struct Diagnostic {
     pub code: String,
     pub message: String,
     pub blocking: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetInspection {
+    pub asset: Asset,
+    pub thumbnail_data_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpkImgEntry {
+    pub entry_index: usize,
+    pub logical_path: String,
+    pub byte_size: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpkInspection {
+    pub npk_path: String,
+    pub npk_name: String,
+    pub entries: Vec<NpkImgEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub output_path: String,
+    pub sha256: String,
+    pub size: u64,
+    pub frame_count: usize,
+    pub img_count: usize,
 }
 
 pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
@@ -318,6 +371,168 @@ pub fn load_project_file(path: &Path) -> Result<Project, WorkbenchError> {
     Project::from_json(&fs::read_to_string(path)?)
 }
 
+pub fn inspect_standalone_img(path: &Path) -> Result<AssetInspection, WorkbenchError> {
+    let image = Img::open_file(path)?;
+    let display_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| WorkbenchError::Validation("IMG path has no UTF-8 file name".into()))?
+        .to_string();
+    inspect_image(
+        image,
+        display_name.clone(),
+        display_name,
+        SourceKind::StandaloneImg {
+            path: path.display().to_string(),
+        },
+    )
+}
+
+pub fn inspect_npk(path: &Path) -> Result<NpkInspection, WorkbenchError> {
+    let index = NpkEntryIndex::load(path)?;
+    let mut entries = index
+        .entries()
+        .iter()
+        .enumerate()
+        .filter_map(|(entry_index, entry)| {
+            let logical_path = decode_entry_name(entry.raw_name());
+            logical_path
+                .to_ascii_lowercase()
+                .ends_with(".img")
+                .then_some(NpkImgEntry {
+                    entry_index,
+                    logical_path,
+                    byte_size: entry.size,
+                })
+        })
+        .collect::<Vec<_>>();
+    entries.sort_by(|left, right| {
+        left.logical_path
+            .to_ascii_lowercase()
+            .cmp(&right.logical_path.to_ascii_lowercase())
+            .then(left.entry_index.cmp(&right.entry_index))
+    });
+    let npk_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| WorkbenchError::Validation("NPK path has no UTF-8 file name".into()))?
+        .to_string();
+    Ok(NpkInspection {
+        npk_path: path.display().to_string(),
+        npk_name,
+        entries,
+    })
+}
+
+pub fn inspect_npk_entry(
+    path: &Path,
+    entry_index: usize,
+) -> Result<AssetInspection, WorkbenchError> {
+    let index = NpkEntryIndex::load(path)?;
+    let entry = index
+        .entries()
+        .get(entry_index)
+        .ok_or(WorkbenchError::EntryOutOfRange(entry_index))?;
+    let logical_path = decode_entry_name(entry.raw_name());
+    if !logical_path.to_ascii_lowercase().ends_with(".img") {
+        return Err(WorkbenchError::NotImgEntry(entry_index));
+    }
+    let bytes = index.read_entry(path, entry)?;
+    let image = Img::open_bytes(&bytes)?;
+    let display_name = logical_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&logical_path)
+        .to_string();
+    inspect_image(
+        image,
+        display_name,
+        logical_path.clone(),
+        SourceKind::NpkEntry {
+            npk_path: path.display().to_string(),
+            entry_index,
+            logical_path,
+        },
+    )
+}
+
+pub fn load_project_sources(
+    project: &Project,
+) -> Result<HashMap<String, Vec<SourceFrame>>, WorkbenchError> {
+    let mut sources = HashMap::new();
+    for asset in &project.assets {
+        let image = open_asset_image(asset)?;
+        let mut frames = Vec::with_capacity(image.frame_count());
+        for frame_index in 0..image.frame_count() {
+            let decoded = image.decode_rgba(frame_index)?;
+            frames.push(SourceFrame {
+                width: decoded.width,
+                height: decoded.height,
+                x: decoded.x,
+                y: decoded.y,
+                pixels: decoded.pixels,
+            });
+        }
+        sources.insert(asset.id.clone(), frames);
+    }
+    Ok(sources)
+}
+
+pub fn export_img_file(
+    project: &Project,
+    output_path: &Path,
+) -> Result<ExportResult, WorkbenchError> {
+    protect_new_output(output_path)?;
+    let sources = load_project_sources(project)?;
+    let rendered = compose_frames(project, &sources)?;
+    if rendered.is_empty() {
+        return Err(WorkbenchError::Validation(
+            "project has no visible output frames".into(),
+        ));
+    }
+    let bytes = build_output_img(project, &rendered)?;
+    let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".dnf-avatar-workbench-img-")
+        .tempdir_in(parent)?;
+    let staged_path = staging.path().join("output.img");
+    fs::write(&staged_path, &bytes)?;
+    verify_output_img(project, &rendered, &staged_path)?;
+    fs::rename(&staged_path, output_path)?;
+    export_result(output_path, &bytes, rendered.len())
+}
+
+pub fn export_npk_file(
+    project: &Project,
+    output_path: &Path,
+    entry_path: &str,
+) -> Result<ExportResult, WorkbenchError> {
+    validate_entry_path(entry_path)?;
+    protect_new_output(output_path)?;
+    let sources = load_project_sources(project)?;
+    let rendered = compose_frames(project, &sources)?;
+    if rendered.is_empty() {
+        return Err(WorkbenchError::Validation(
+            "project has no visible output frames".into(),
+        ));
+    }
+    let img_bytes = build_output_img(project, &rendered)?;
+    let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent)?;
+    let staging = tempfile::Builder::new()
+        .prefix(".dnf-avatar-workbench-npk-")
+        .tempdir_in(parent)?;
+    let staged_path = staging.path().join("output.npk");
+    let mut npk = NpkBuilder::new()?;
+    npk.add_entry(entry_path, &img_bytes)?;
+    npk.save_file(&staged_path, true)?;
+    verify_output_npk(project, &rendered, &staged_path, entry_path)?;
+    fs::rename(&staged_path, output_path)?;
+    let bytes = fs::read(output_path)?;
+    export_result(output_path, &bytes, rendered.len())
+}
+
 fn resolve_frame_index(policy: FramePolicy, output_index: usize, frame_count: usize) -> Option<usize> {
     if output_index < frame_count {
         return Some(output_index);
@@ -327,6 +542,294 @@ fn resolve_frame_index(policy: FramePolicy, output_index: usize, frame_count: us
         FramePolicy::HoldLast => frame_count.checked_sub(1),
         FramePolicy::Loop => (frame_count > 0).then_some(output_index % frame_count),
     }
+}
+
+fn inspect_image(
+    image: Img,
+    display_name: String,
+    logical_path: String,
+    kind: SourceKind,
+) -> Result<AssetInspection, WorkbenchError> {
+    let frame_count = image.frame_count();
+    if frame_count == 0 {
+        return Err(WorkbenchError::EmptyImg);
+    }
+    let first_metadata = image.frame_metadata(0)?;
+    let canvas = canvas_from_metadata(first_metadata.canvas_width, first_metadata.canvas_height)?;
+    for frame_index in 1..frame_count {
+        let metadata = image.frame_metadata(frame_index)?;
+        if canvas_from_metadata(metadata.canvas_width, metadata.canvas_height)? != canvas {
+            return Err(WorkbenchError::InconsistentCanvas);
+        }
+    }
+    let first = image.decode_rgba(0)?;
+    let png = encode_png(first.width, first.height, &first.pixels)?;
+    let id_material = match &kind {
+        SourceKind::StandaloneImg { path } => format!("img:{path}"),
+        SourceKind::NpkEntry {
+            npk_path,
+            entry_index,
+            logical_path,
+        } => format!("npk:{npk_path}:{entry_index}:{logical_path}"),
+    };
+    let id = format!("asset-{:x}", Sha256::digest(id_material.as_bytes()));
+    Ok(AssetInspection {
+        asset: Asset {
+            id,
+            display_name,
+            logical_path,
+            slot: "未分类".into(),
+            kind,
+            frame_count,
+            canvas,
+            version: image.version(),
+        },
+        thumbnail_data_url: format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ),
+    })
+}
+
+fn canvas_from_metadata(width: i32, height: i32) -> Result<CanvasSize, WorkbenchError> {
+    Ok(CanvasSize {
+        width: u32::try_from(width)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(WorkbenchError::SizeOverflow)?,
+        height: u32::try_from(height)
+            .ok()
+            .filter(|value| *value > 0)
+            .ok_or(WorkbenchError::SizeOverflow)?,
+    })
+}
+
+fn open_asset_image(asset: &Asset) -> Result<Img, WorkbenchError> {
+    match &asset.kind {
+        SourceKind::StandaloneImg { path } => Ok(Img::open_file(path)?),
+        SourceKind::NpkEntry {
+            npk_path,
+            entry_index,
+            logical_path,
+        } => {
+            let index = NpkEntryIndex::load(npk_path)?;
+            let entry = index
+                .entries()
+                .get(*entry_index)
+                .ok_or(WorkbenchError::EntryOutOfRange(*entry_index))?;
+            let actual_path = decode_entry_name(entry.raw_name());
+            if !actual_path.eq_ignore_ascii_case(logical_path) {
+                return Err(WorkbenchError::Verification(format!(
+                    "NPK entry identity changed: expected '{logical_path}', got '{actual_path}'"
+                )));
+            }
+            Ok(Img::open_bytes(&index.read_entry(npk_path, entry)?)?)
+        }
+    }
+}
+
+fn build_output_img(
+    project: &Project,
+    frames: &[RenderedFrame],
+) -> Result<Vec<u8>, WorkbenchError> {
+    let canvas = project
+        .canvas
+        .ok_or_else(|| WorkbenchError::Validation("project canvas is not set".into()))?;
+    let canvas_width = i32::try_from(canvas.width).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let canvas_height = i32::try_from(canvas.height).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let mut builder = ImgBuilder::new()?;
+    for frame in frames {
+        let cropped = alpha_crop(frame, canvas)?;
+        builder.add_frame_rgba(
+            &cropped.pixels,
+            cropped.width,
+            cropped.height,
+            cropped.x,
+            cropped.y,
+            canvas_width,
+            canvas_height,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )?;
+    }
+    Ok(builder.save_to_vec()?)
+}
+
+struct CroppedFrame {
+    pixels: Vec<u8>,
+    width: i32,
+    height: i32,
+    x: i32,
+    y: i32,
+}
+
+fn alpha_crop(frame: &RenderedFrame, canvas: CanvasSize) -> Result<CroppedFrame, WorkbenchError> {
+    let width = frame.width as usize;
+    let height = frame.height as usize;
+    let mut min_x = width;
+    let mut min_y = height;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    let mut found = false;
+    for y in 0..height {
+        for x in 0..width {
+            if frame.pixels[(y * width + x) * 4 + 3] == 0 {
+                continue;
+            }
+            found = true;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+    }
+    if !found {
+        return Ok(CroppedFrame {
+            pixels: vec![0; 4],
+            width: 1,
+            height: 1,
+            x: i32::try_from(canvas.width).map_err(|_| WorkbenchError::SizeOverflow)?,
+            y: 0,
+        });
+    }
+    let crop_width = max_x - min_x + 1;
+    let crop_height = max_y - min_y + 1;
+    let mut pixels = Vec::with_capacity(crop_width * crop_height * 4);
+    for y in min_y..=max_y {
+        let start = (y * width + min_x) * 4;
+        pixels.extend_from_slice(&frame.pixels[start..start + crop_width * 4]);
+    }
+    Ok(CroppedFrame {
+        pixels,
+        width: i32::try_from(crop_width).map_err(|_| WorkbenchError::SizeOverflow)?,
+        height: i32::try_from(crop_height).map_err(|_| WorkbenchError::SizeOverflow)?,
+        x: i32::try_from(min_x).map_err(|_| WorkbenchError::SizeOverflow)?,
+        y: i32::try_from(min_y).map_err(|_| WorkbenchError::SizeOverflow)?,
+    })
+}
+
+fn verify_output_img(
+    project: &Project,
+    rendered: &[RenderedFrame],
+    path: &Path,
+) -> Result<(), WorkbenchError> {
+    let image = Img::open_file(path)?;
+    verify_reopened_image(project, rendered, &image)
+}
+
+fn verify_output_npk(
+    project: &Project,
+    rendered: &[RenderedFrame],
+    path: &Path,
+    entry_path: &str,
+) -> Result<(), WorkbenchError> {
+    let index = NpkEntryIndex::load(path)?;
+    if index.entries().len() != 1 {
+        return Err(WorkbenchError::Verification(format!(
+            "NPK contains {} entries instead of one",
+            index.entries().len()
+        )));
+    }
+    let entry = index
+        .find_img_entry(entry_path)
+        .ok_or_else(|| WorkbenchError::Verification("output IMG entry is missing".into()))?;
+    let image = Img::open_bytes(&index.read_entry(path, entry)?)?;
+    verify_reopened_image(project, rendered, &image)
+}
+
+fn verify_reopened_image(
+    project: &Project,
+    rendered: &[RenderedFrame],
+    image: &Img,
+) -> Result<(), WorkbenchError> {
+    if image.frame_count() != rendered.len() {
+        return Err(WorkbenchError::Verification(format!(
+            "frame count {} does not match {}",
+            image.frame_count(),
+            rendered.len()
+        )));
+    }
+    let canvas = project
+        .canvas
+        .ok_or_else(|| WorkbenchError::Verification("missing project canvas".into()))?;
+    for (index, rendered_frame) in rendered.iter().enumerate() {
+        let expected = alpha_crop(rendered_frame, canvas)?;
+        let decoded = image.decode_rgba(index)?;
+        if decoded.width != expected.width as u32
+            || decoded.height != expected.height as u32
+            || decoded.x != expected.x
+            || decoded.y != expected.y
+            || decoded.canvas_width != canvas.width as i32
+            || decoded.canvas_height != canvas.height as i32
+            || decoded.pixels != expected.pixels
+        {
+            return Err(WorkbenchError::Verification(format!(
+                "frame {index} differs after reopening"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn export_result(
+    output_path: &Path,
+    bytes: &[u8],
+    frame_count: usize,
+) -> Result<ExportResult, WorkbenchError> {
+    Ok(ExportResult {
+        output_path: output_path.display().to_string(),
+        sha256: format!("{:x}", Sha256::digest(bytes)),
+        size: u64::try_from(bytes.len()).map_err(|_| WorkbenchError::SizeOverflow)?,
+        frame_count,
+        img_count: 1,
+    })
+}
+
+fn protect_new_output(path: &Path) -> Result<(), WorkbenchError> {
+    if path.exists() {
+        Err(WorkbenchError::OutputExists(path.display().to_string()))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_entry_path(path: &str) -> Result<(), WorkbenchError> {
+    let normalized = path.replace('\\', "/");
+    let valid = !normalized.is_empty()
+        && normalized.len() <= 255
+        && !normalized.starts_with('/')
+        && normalized.to_ascii_lowercase().ends_with(".img")
+        && !normalized.contains(':')
+        && !normalized
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..");
+    if valid {
+        Ok(())
+    } else {
+        Err(WorkbenchError::UnsafeEntryPath)
+    }
+}
+
+fn encode_png(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, WorkbenchError> {
+    let mut bytes = Vec::new();
+    {
+        let cursor = Cursor::new(&mut bytes);
+        let mut encoder = png::Encoder::new(cursor, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder
+            .write_header()
+            .map_err(|error| WorkbenchError::Verification(error.to_string()))?;
+        writer
+            .write_image_data(pixels)
+            .map_err(|error| WorkbenchError::Verification(error.to_string()))?;
+    }
+    Ok(bytes)
+}
+
+fn decode_entry_name(raw: &[u8]) -> String {
+    let (decoded, _, _) = encoding_rs::EUC_KR.decode(raw);
+    decoded.replace('\\', "/")
 }
 
 fn draw_source(
