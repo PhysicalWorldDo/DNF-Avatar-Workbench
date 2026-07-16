@@ -1,3 +1,15 @@
+import {
+  FASHION_LAYER_ORDER,
+  resolveFashionLayer,
+  type FashionLayerMatch,
+} from "./fashionLayerOrder.ts";
+
+export {
+  FASHION_LAYER_ORDER,
+  resolveFashionLayer,
+  type FashionLayerMatch,
+} from "./fashionLayerOrder.ts";
+
 export type CanvasSize = { width: number; height: number };
 
 export type SourceKind =
@@ -73,6 +85,22 @@ export type ClassifiedImportPaths = {
 };
 
 export type RepeatedClickState = { key: string; at: number } | null;
+
+export type AutoArrangeFashionQueueResult = {
+  project: Project;
+  recognizedCount: number;
+  unrecognizedCount: number;
+  lockedCount: number;
+  changed: boolean;
+};
+
+export type FashionLayerChoice = {
+  key: string;
+  tag: string;
+  values: readonly number[];
+  defaultValue: number;
+  displayName: string;
+};
 
 export function normalizeNpkSourcePath(path: string): string {
   return path.trim().replaceAll("\\", "/").toLowerCase();
@@ -247,6 +275,146 @@ export function addAssetToQueue(project: Project, assetId: string): Project {
     dye: null,
   };
   return recomputeProjectCanvas({ ...project, queue: [item, ...project.queue] });
+}
+
+function normalizedFashionFamilyKey(asset: Asset, match: FashionLayerMatch): string {
+  if (asset.kind.type === "standaloneImg") {
+    const sourcePath = asset.kind.path.trim().replaceAll("\\", "/").toLowerCase();
+    return sourcePath.replace(/_mask\d+\.img$/, ".img");
+  }
+  const kind = asset.kind as Asset["kind"] & {
+    npkPath?: string;
+    npk_path?: string;
+  };
+  const npkPath = (kind.npkPath ?? kind.npk_path ?? "")
+    .trim()
+    .replaceAll("\\", "/")
+    .toLowerCase();
+  return `${npkPath}::${match.familyPath}`;
+}
+
+type FashionQueueMember = {
+  item: QueueItem;
+  asset: Asset;
+  index: number;
+  match: FashionLayerMatch;
+};
+
+type FashionQueueGroup = {
+  key: string;
+  tag: string;
+  values: readonly number[];
+  defaultOrder: number;
+  firstIndex: number;
+  displayName: string;
+  members: FashionQueueMember[];
+};
+
+function collectFashionQueue(project: Project): {
+  groups: FashionQueueGroup[];
+  unrecognized: QueueItem[];
+  recognizedCount: number;
+} {
+  const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const groupMap = new Map<string, FashionQueueGroup>();
+  const unrecognized: QueueItem[] = [];
+  let recognizedCount = 0;
+
+  project.queue.forEach((item, index) => {
+    const asset = assetMap.get(item.assetId);
+    const match = asset ? resolveFashionLayer(asset.logicalPath) : null;
+    if (!asset || !match) {
+      unrecognized.push(item);
+      return;
+    }
+
+    recognizedCount += 1;
+    const key = normalizedFashionFamilyKey(asset, match);
+    const member = { item, asset, index, match };
+    const group = groupMap.get(key);
+    if (group) {
+      group.members.push(member);
+      if (match.maskNumber === null) group.displayName = asset.displayName;
+      return;
+    }
+
+    groupMap.set(key, {
+      key,
+      tag: match.tag,
+      values: match.values,
+      defaultOrder: match.defaultOrder,
+      firstIndex: index,
+      displayName: asset.displayName,
+      members: [member],
+    });
+  });
+
+  return {
+    groups: [...groupMap.values()],
+    unrecognized,
+    recognizedCount,
+  };
+}
+
+export function fashionLayerChoicesForQueue(
+  project: Project,
+): FashionLayerChoice[] {
+  return collectFashionQueue(project).groups
+    .filter((group) => group.values.length > 1)
+    .sort((left, right) => left.firstIndex - right.firstIndex)
+    .map((group) => ({
+      key: group.key,
+      tag: group.tag,
+      values: group.values,
+      defaultValue: group.defaultOrder,
+      displayName: group.displayName,
+    }));
+}
+
+export function autoArrangeFashionQueue(
+  project: Project,
+  selectedOrders: Readonly<Record<string, number>> = {},
+): AutoArrangeFashionQueueResult {
+  const { groups, unrecognized, recognizedCount } = collectFashionQueue(project);
+
+  const lockedCount = project.queue.filter((item) => item.locked).length;
+  const summary = {
+    recognizedCount,
+    unrecognizedCount: unrecognized.length,
+    lockedCount,
+  };
+  if (lockedCount > 0 || project.queue.length < 2) {
+    return { project, ...summary, changed: false };
+  }
+
+  const recognized = groups
+    .map((group) => {
+      const selectedOrder = selectedOrders[group.key];
+      return {
+        ...group,
+        order: group.values.includes(selectedOrder)
+          ? selectedOrder
+          : group.defaultOrder,
+      };
+    })
+    .sort((left, right) =>
+      right.order - left.order || left.firstIndex - right.firstIndex)
+    .flatMap((group) =>
+      group.members
+        .sort((left, right) => {
+          const leftMask = left.match.maskNumber ?? -1;
+          const rightMask = right.match.maskNumber ?? -1;
+          return rightMask - leftMask || left.index - right.index;
+        })
+        .map((member) => member.item));
+  const queue = [...recognized, ...unrecognized];
+  const changed = queue.some((item, index) => item !== project.queue[index]);
+  if (!changed) return { project, ...summary, changed: false };
+  return {
+    project: { ...project, queue },
+    ...summary,
+    changed: true,
+  };
 }
 
 export function moveQueueItem(
