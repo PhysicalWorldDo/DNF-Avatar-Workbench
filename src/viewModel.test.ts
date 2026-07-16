@@ -5,6 +5,7 @@ import {
   addAssetToQueue,
   classifyImportPaths,
   createEmptyProject,
+  defaultDyeRecipe,
   exportActionLabel,
   frameRangeLabel,
   groupBrowserItemsByNpk,
@@ -12,6 +13,7 @@ import {
   recomputeProjectCanvas,
   removeQueueItem,
   reorderQueueItem,
+  setDyeColorOverride,
   updateQueueItem,
   wardrobeGroupOptions,
   type Asset,
@@ -189,5 +191,21 @@ assert.deepEqual(
     unsupportedPaths: ["E:\\notes.txt"],
   },
 );
+
+{
+  const recipe = defaultDyeRecipe();
+  assert.equal(recipe.preserveLuminance, true);
+  assert.deepEqual(recipe.exactOverrides, []);
+
+  const transparent = setDyeColorOverride(
+    recipe,
+    [10, 20, 30, 255],
+    [80, 70, 60, 0],
+  );
+  assert.deepEqual(transparent.exactOverrides, [{
+    source: [10, 20, 30, 255],
+    target: [80, 70, 60, 0],
+  }]);
+}
 
 console.log("viewModel tests passed");

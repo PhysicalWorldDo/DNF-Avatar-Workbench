@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use avatar_workbench_core::{
-    compose_frames, validate_project, Asset, CanvasSize, FramePolicy, Project, QueueItem,
-    SourceFrame, SourceKind,
+    compose_frames, validate_project, Asset, CanvasSize, DyeColorOverride, DyeRecipe,
+    FramePolicy, Project, QueueItem, SourceFrame, SourceKind,
 };
 
 fn asset(id: &str, frame_count: usize, canvas: CanvasSize) -> Asset {
@@ -173,4 +173,87 @@ fn project_canvas_smaller_than_an_asset_is_blocking() {
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0].code, "canvas_too_small");
     assert!(diagnostics[0].blocking);
+}
+
+#[test]
+fn exact_dye_override_supports_transparent_targets_without_removing_the_color_block() {
+    let canvas = CanvasSize {
+        width: 1,
+        height: 1,
+    };
+    let mut project = Project::new("transparent exact dye");
+    project.canvas = Some(canvas);
+    project.assets = vec![asset("coat", 1, canvas)];
+    let mut item = queue_item("coat-instance", "coat");
+    item.dye = Some(DyeRecipe {
+        color: [45, 212, 191],
+        strength: 0.0,
+        brightness: 0,
+        hue: 0,
+        saturation: 0,
+        lightness: 0,
+        contrast: 0,
+        preserve_luminance: true,
+        exact_overrides: vec![DyeColorOverride {
+            source: [10, 20, 30, 255],
+            target: [90, 80, 70, 0],
+        }],
+    });
+    project.queue = vec![item];
+    let mut sources = HashMap::new();
+    sources.insert(
+        "coat".into(),
+        vec![SourceFrame::solid(canvas, [10, 20, 30, 255])],
+    );
+
+    let output = compose_frames(&project, &sources).expect("compose transparent exact override");
+    assert_eq!(&output[0].pixels[..4], &[0, 0, 0, 0]);
+
+    let json = project.to_json().expect("serialize transparent override");
+    assert!(json.contains("\"target\": ["));
+    assert!(json.contains("90"));
+    assert!(json.contains("0"));
+}
+
+#[test]
+fn exact_dye_override_only_changes_matching_rgba_and_general_dye_preserves_alpha() {
+    let canvas = CanvasSize {
+        width: 2,
+        height: 1,
+    };
+    let mut project = Project::new("exact and general dye");
+    project.canvas = Some(canvas);
+    project.assets = vec![asset("coat", 1, canvas)];
+    let mut item = queue_item("coat-instance", "coat");
+    item.dye = Some(DyeRecipe {
+        color: [220, 40, 30],
+        strength: 0.0,
+        brightness: 10,
+        hue: 0,
+        saturation: 0,
+        lightness: 0,
+        contrast: 0,
+        preserve_luminance: true,
+        exact_overrides: vec![DyeColorOverride {
+            source: [10, 20, 30, 128],
+            target: [1, 2, 3, 64],
+        }],
+    });
+    project.queue = vec![item];
+    let mut sources = HashMap::new();
+    sources.insert(
+        "coat".into(),
+        vec![SourceFrame {
+            width: 2,
+            height: 1,
+            x: 0,
+            y: 0,
+            pixels: vec![10, 20, 30, 128, 40, 50, 60, 96],
+        }],
+    );
+
+    let output = compose_frames(&project, &sources).expect("compose exact and general dye");
+    assert_eq!(&output[0].pixels[..4], &[1, 2, 3, 64]);
+    assert_eq!(output[0].pixels[7], 96);
+    assert_ne!(&output[0].pixels[4..7], &[40, 50, 60]);
 }

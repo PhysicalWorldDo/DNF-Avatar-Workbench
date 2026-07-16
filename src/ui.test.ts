@@ -31,6 +31,23 @@ assert.ok(mainSource.includes('addEventListener("dblclick"'));
 assert.ok(mainSource.includes('draggable="${!item.locked}"'));
 assert.ok(!mainSource.includes('data-queue-action="up"'));
 assert.ok(!mainSource.includes('data-queue-action="down"'));
+assert.equal((html.match(/data-dye-scope=/g) ?? []).length, 2);
+assert.ok(!html.includes('data-dye-scope="slot"'));
+for (const contract of [
+  'id="dye-original-image"',
+  'id="dye-result-image"',
+  'id="dye-preview-divider"',
+  'id="dye-preset-grid"',
+  'id="dye-custom-controls"',
+  'id="dye-exact-section"',
+  'id="dye-color-block-list"',
+  'id="dye-block-alpha"',
+  "原图",
+  "染色后",
+  "设为透明",
+]) {
+  assert.ok(html.includes(contract), `missing dye UI contract: ${contract}`);
+}
 
 assert.deepEqual(hexToRgb("#8b67e8"), [139, 103, 232]);
 assert.equal(hexToRgb("bad"), null);

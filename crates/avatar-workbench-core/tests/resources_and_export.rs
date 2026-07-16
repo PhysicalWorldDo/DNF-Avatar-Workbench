@@ -2,7 +2,8 @@ use std::fs;
 
 use avatar_workbench_core::{
     export_img_file, export_npk_file, inspect_npk, inspect_npk_assets, inspect_npk_entry,
-    inspect_standalone_img, load_asset_frame_page, FramePolicy, Project, QueueItem,
+    inspect_asset_color_blocks, inspect_standalone_img, load_asset_frame_page, FramePolicy,
+    Project, QueueItem,
 };
 use dnf_assets::NpkEntryIndex;
 use dnflib::{compiled_source_dir, Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
@@ -178,6 +179,20 @@ fn all_transparent_img_has_no_thumbnail() {
     let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
     assert_eq!(inspected.thumbnail_frame_index, None);
     assert_eq!(inspected.thumbnail_data_url, None);
+}
+
+#[test]
+fn precise_dye_color_blocks_come_from_the_first_visible_frame() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("color-blocks.img");
+    fs::write(&img_path, transparent_then_visible_img_bytes()).expect("write IMG fixture");
+    let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
+
+    let blocks = inspect_asset_color_blocks(&inspected.asset).expect("inspect color blocks");
+    assert_eq!(blocks.len(), 2);
+    assert!(blocks.iter().any(|block| block.source == [255, 0, 0, 255]));
+    assert!(blocks.iter().any(|block| block.source == [0, 255, 0, 255]));
+    assert!(blocks.iter().all(|block| block.pixel_count == 1));
 }
 
 #[test]
