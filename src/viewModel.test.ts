@@ -8,6 +8,7 @@ import {
   moveQueueItem,
   removeQueueItem,
   updateQueueItem,
+  wardrobeGroupOptions,
   type Asset,
 } from "./viewModel.ts";
 
@@ -66,5 +67,14 @@ const coat: Asset = {
 
 assert.equal(exportActionLabel("img"), "导出一个 IMG");
 assert.equal(exportActionLabel("npk"), "导出单 IMG NPK");
+assert.deepEqual(
+  wardrobeGroupOptions([
+    { group: "测试方案" },
+    { group: "常用搭配" },
+    { group: "测试方案" },
+    { group: "  " },
+  ]),
+  ["常用搭配", "测试方案"],
+);
 
 console.log("viewModel tests passed");

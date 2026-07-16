@@ -11,6 +11,8 @@ for (const text of [
   "上方更靠前",
   "染色",
   "时装橱窗",
+  "收藏方案",
+  "重命名方案",
   "导出一个 IMG",
   "单 IMG NPK",
 ]) {
@@ -21,4 +23,3 @@ assert.deepEqual(hexToRgb("#8b67e8"), [139, 103, 232]);
 assert.equal(hexToRgb("bad"), null);
 
 console.log("ui contract tests passed");
-
