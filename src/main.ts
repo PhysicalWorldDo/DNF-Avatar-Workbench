@@ -6,12 +6,14 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import {
   addAssetToLibrary,
   addAssetToQueue,
+  autoArrangeFashionQueue,
   blockingCanvasItems,
   classifyImportPaths,
   clearDyeColorOverride,
   createEmptyProject,
   defaultDyeRecipe,
   exportActionLabel,
+  fashionLayerChoicesForQueue,
   frameRangeLabel,
   groupBrowserItemsByNpk,
   hasSupportedImportPaths,
@@ -29,6 +31,7 @@ import {
   type Asset,
   type DyeRecipe,
   type ExportTarget,
+  type FashionLayerChoice,
   type Project,
   type QueueItem,
   type RepeatedClickState,
@@ -143,6 +146,7 @@ let desktopFileDragActive = false;
 let queuePointerDrag: QueuePointerDrag | null = null;
 let suppressQueueClick = false;
 let lastAssetClick: RepeatedClickState = null;
+let pendingFashionLayerChoices: FashionLayerChoice[] = [];
 const thumbnails = new Map<string, string>();
 const assetImportErrors = new Map<string, string>();
 
@@ -205,6 +209,80 @@ function toast(message: string, error = false): void {
   node.textContent = message;
   el("toast-stack").append(node);
   window.setTimeout(() => node.remove(), 3200);
+}
+
+function applyAutomaticFashionOrder(
+  selectedOrders: Readonly<Record<string, number>> = {},
+): void {
+  const result = autoArrangeFashionQueue(project, selectedOrders);
+  if (result.lockedCount > 0) {
+    toast(`请先解锁队列中的 ${result.lockedCount} 个图层，再执行自动拼合。`);
+    return;
+  }
+  if (result.recognizedCount === 0) {
+    toast("当前队列中没有识别到时装图层。");
+    return;
+  }
+  if (!result.changed) {
+    toast("当前队列已经符合所选时装图层顺序。");
+    return;
+  }
+
+  project = result.project;
+  setDirty();
+  renderAll();
+  const suffix = result.unrecognizedCount > 0
+    ? `；${result.unrecognizedCount} 个未识别 IMG 保持原顺序并移至末尾`
+    : "";
+  toast(`已重排 ${result.recognizedCount} 个时装 IMG${suffix}。`);
+}
+
+function openAutomaticFashionOrder(): void {
+  if (!project.queue.length) {
+    toast("拼合队列为空。");
+    return;
+  }
+  const lockedCount = project.queue.filter((item) => item.locked).length;
+  if (lockedCount > 0) {
+    toast(`请先解锁队列中的 ${lockedCount} 个图层，再执行自动拼合。`);
+    return;
+  }
+
+  pendingFashionLayerChoices = fashionLayerChoicesForQueue(project);
+  if (!pendingFashionLayerChoices.length) {
+    applyAutomaticFashionOrder();
+    return;
+  }
+
+  el("auto-arrange-choices").innerHTML = pendingFashionLayerChoices
+    .map((choice, index) => `
+      <label class="auto-arrange-choice">
+        <span class="auto-arrange-choice-info">
+          <strong title="${escapeHtml(choice.displayName)}">${escapeHtml(choice.displayName)}</strong>
+          <small>${escapeHtml(choice.tag)} · 可选 ${choice.values.join(" / ")}</small>
+        </span>
+        <select data-auto-arrange-choice="${index}" aria-label="${escapeHtml(choice.displayName)} 图层值">
+          ${choice.values.map((value) => `
+            <option value="${value}"${value === choice.defaultValue ? " selected" : ""}>${value}</option>
+          `).join("")}
+        </select>
+      </label>
+    `)
+    .join("");
+  el<HTMLDialogElement>("auto-arrange-dialog").showModal();
+}
+
+function confirmAutomaticFashionOrder(): void {
+  const selectedOrders: Record<string, number> = {};
+  pendingFashionLayerChoices.forEach((choice, index) => {
+    const select = document.querySelector<HTMLSelectElement>(
+      `[data-auto-arrange-choice="${index}"]`,
+    );
+    selectedOrders[choice.key] = Number(select?.value ?? choice.defaultValue);
+  });
+  el<HTMLDialogElement>("auto-arrange-dialog").close();
+  pendingFashionLayerChoices = [];
+  applyAutomaticFashionOrder(selectedOrders);
 }
 
 function setImportProgress(label: string, completed = 0, total = 0): void {
@@ -1479,6 +1557,7 @@ function attachEvents(): void {
     suppressQueueClick = false;
     clearQueueDragStyles();
   });
+  el("auto-arrange-queue").addEventListener("click", openAutomaticFashionOrder);
   el("clear-queue").addEventListener("click", () => {
     const removable = project.queue.filter((item) => !item.locked);
     if (!removable.length) {
@@ -1728,6 +1807,12 @@ function attachEvents(): void {
     }));
   document.querySelectorAll<HTMLButtonElement>("[data-close-export]").forEach((button) =>
     button.addEventListener("click", () => el<HTMLDialogElement>("export-dialog").close()));
+  document.querySelectorAll<HTMLButtonElement>("[data-close-auto-arrange]").forEach((button) =>
+    button.addEventListener("click", () => {
+      pendingFashionLayerChoices = [];
+      el<HTMLDialogElement>("auto-arrange-dialog").close();
+    }));
+  el("confirm-auto-arrange").addEventListener("click", confirmAutomaticFashionOrder);
   document.querySelectorAll<HTMLInputElement>('input[name="export-target"]').forEach((radio) =>
     radio.addEventListener("change", updateExportDialog));
   el("pick-export-path").addEventListener("click", () => void chooseExportPath());

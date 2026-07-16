@@ -96,6 +96,8 @@ input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px 
   border-bottom: 1px solid var(--line-soft);
 }
 .panel-head strong { font-size: 13px; }
+.queue-head-actions { display: flex; gap: 6px; }
+.queue-head-actions button { min-height: 30px; padding: 0 9px; }
 .badge { padding: 3px 7px; border-radius: 999px; color: var(--muted); background: var(--surface-3); font-size: 10px; }
 
 .compose-grid { display: grid; grid-template-columns: minmax(300px, 25%) minmax(430px, 1fr) minmax(330px, 28%); gap: 1px; width: 100%; height: 100%; background: var(--line); }
@@ -438,6 +440,26 @@ dialog > header, dialog > footer { display: flex; align-items: center; justify-c
 dialog > footer { justify-content: flex-end; gap: 7px; border-top: 1px solid var(--line); border-bottom: 0; }
 dialog > header button { min-height: 28px; padding: 0 9px; }
 .dialog-body { display: grid; gap: 13px; padding: 15px; }
+.auto-arrange-choices { display: grid; gap: 8px; max-height: min(420px, 55vh); overflow: auto; }
+.auto-arrange-choice {
+  grid-template-columns: minmax(0, 1fr) 120px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.auto-arrange-choice-info { min-width: 0; }
+.auto-arrange-choice-info strong {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-arrange-choice-info small { display: block; margin-top: 4px; color: var(--muted); }
 .export-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .export-options label { display: flex; align-items: center; gap: 7px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
 .export-options input { width: auto; min-height: 0; }

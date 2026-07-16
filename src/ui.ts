@@ -87,7 +87,10 @@ export function renderAppShell(): string {
                   <strong>拼合队列</strong>
                   <small>上方更靠前，合成时最后绘制</small>
                 </div>
-                <button id="clear-queue" class="ghost">清空</button>
+                <div class="queue-head-actions">
+                  <button id="auto-arrange-queue" class="primary">自动拼合</button>
+                  <button id="clear-queue" class="ghost">清空</button>
+                </div>
               </header>
               <div id="queue-list" class="queue-list"></div>
               <section class="properties">
@@ -271,6 +274,24 @@ export function renderAppShell(): string {
         <span>NPK 会在导入时解析 IMG 元数据与首个有效缩略图</span>
       </div>
     </div>
+
+    <dialog id="auto-arrange-dialog">
+      <header>
+        <strong>选择多值图层顺序</strong>
+        <button data-close-auto-arrange>×</button>
+      </header>
+      <div class="dialog-body">
+        <div class="callout prominent">
+          <strong>请选择这些时装 IMG 使用的图层值</strong>
+          <span>默认选择最小值；基础 IMG 与它的遮罩 IMG 共用一个选择。</span>
+        </div>
+        <div id="auto-arrange-choices" class="auto-arrange-choices"></div>
+      </div>
+      <footer>
+        <button data-close-auto-arrange>取消</button>
+        <button id="confirm-auto-arrange" class="primary">确认并重排</button>
+      </footer>
+    </dialog>
 
     <dialog id="export-dialog">
       <header><strong>导出拼合结果</strong><button data-close-export>×</button></header>
