@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { hexToRgb, renderAppShell } from "./ui.ts";
 
 const html = renderAppShell();
+const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 for (const text of [
   "DNF 时装拼合",
   "导入 NPK",
@@ -25,6 +27,10 @@ assert.equal((html.match(/data-import="img"/g) ?? []).length, 1);
 assert.ok(html.includes('id="import-progress"'));
 assert.ok(html.includes('id="file-drop-overlay"'));
 assert.ok(html.includes("拖入一个或多个 NPK / IMG"));
+assert.ok(mainSource.includes('addEventListener("dblclick"'));
+assert.ok(mainSource.includes('draggable="${!item.locked}"'));
+assert.ok(!mainSource.includes('data-queue-action="up"'));
+assert.ok(!mainSource.includes('data-queue-action="down"'));
 
 assert.deepEqual(hexToRgb("#8b67e8"), [139, 103, 232]);
 assert.equal(hexToRgb("bad"), null);

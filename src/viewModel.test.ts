@@ -11,6 +11,7 @@ import {
   moveQueueItem,
   recomputeProjectCanvas,
   removeQueueItem,
+  reorderQueueItem,
   updateQueueItem,
   wardrobeGroupOptions,
   type Asset,
@@ -74,6 +75,43 @@ const coat: Asset = {
   assert.deepEqual(project.queue.map((item) => item.assetId), ["hair", "coat"]);
   project = moveQueueItem(project, project.queue[1].instanceId, "up");
   assert.deepEqual(project.queue.map((item) => item.assetId), ["coat", "hair"]);
+}
+
+{
+  let project = addAssetToLibrary(createEmptyProject(), coat);
+  project = addAssetToLibrary(project, { ...coat, id: "hair", displayName: "hair.img" });
+  project = addAssetToLibrary(project, { ...coat, id: "cap", displayName: "cap.img" });
+  project = addAssetToQueue(project, "coat");
+  project = addAssetToQueue(project, "hair");
+  project = addAssetToQueue(project, "cap");
+  const byAsset = new Map(project.queue.map((item) => [item.assetId, item.instanceId]));
+
+  project = reorderQueueItem(project, byAsset.get("coat")!, byAsset.get("cap")!, "before");
+  assert.deepEqual(project.queue.map((item) => item.assetId), ["coat", "cap", "hair"]);
+
+  project = reorderQueueItem(project, byAsset.get("coat")!, byAsset.get("hair")!, "after");
+  assert.deepEqual(project.queue.map((item) => item.assetId), ["cap", "hair", "coat"]);
+}
+
+{
+  let project = addAssetToLibrary(createEmptyProject(), coat);
+  project = addAssetToLibrary(project, { ...coat, id: "hair", displayName: "hair.img" });
+  project = addAssetToLibrary(project, { ...coat, id: "cap", displayName: "cap.img" });
+  project = addAssetToQueue(project, "coat");
+  project = addAssetToQueue(project, "hair");
+  project = addAssetToQueue(project, "cap");
+  const lockedId = project.queue[1].instanceId;
+  project = updateQueueItem(project, lockedId, { locked: true });
+
+  assert.equal(
+    reorderQueueItem(
+      project,
+      project.queue[2].instanceId,
+      project.queue[0].instanceId,
+      "before",
+    ),
+    project,
+  );
 }
 
 {
