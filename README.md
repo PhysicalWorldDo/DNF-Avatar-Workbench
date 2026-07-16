@@ -2,31 +2,108 @@
 
 项目目录：`dnf_avatar_workbench`
 
-当前阶段：产品与技术设计阶段，尚未创建 Cargo、Tauri、前端工程或业务实现。
+当前版本：`0.1.0`
 
-## 产品定位
+当前阶段：v0.1 本地实现与构建完成，禁止上传。
 
-`DNF 时装拼合` 面向 DNF 时装资源的导入、选择、预览、染色、橱窗管理与导出。
+## 功能
 
-最核心的约束是：
+- 启动时创建空工作台，不扫描目录、不恢复历史项目、不预加载时装数据。
+- 只读导入独立 `.img` 文件。
+- 只读导入 `.npk` 文件，先读取 IMG 索引，选中条目后再按需解析。
+- 从资源库选择 IMG 加入拼合队列。
+- 调整前后层级、显示状态、锁定状态、时装部位、X/Y 偏移和短帧策略。
+- 逐帧预览多图层拼合结果；队列最上方是最前层、最后绘制。
+- 按全部图层、同一部位或单个 IMG 应用直接颜色染色，Alpha 保持不变。
+- 使用普通未加密 JSON 保存、打开 `.dnfavatar` 项目。
+- 使用普通未加密 JSON 保存时装橱窗，支持搜索、分组、收藏、重命名、恢复和删除。
+- 导出一个扁平化多帧 IMG。
+- 导出只包含一个拼合 IMG 条目的新 NPK。
+- 导出后使用同一格式库回读并校验帧数、画布、偏移和像素。
 
-- 可以导入独立 `.img` 文件。
-- 可以导入 `.npk` 文件，并从其中选择 IMG 资源。
-- 选择的 IMG 会进入“拼合队列”。
-- 拼合结果始终是 **一个扁平化的多帧 IMG**，不是多个 IMG 的集合。
-- 导出为 NPK 时，新 NPK 中也只包含这一个拼合后的 IMG。
+## 关键边界
+
 - 输入 NPK/IMG 始终按只读资源处理。
+- 不修改、覆盖或重新打包源 NPK/IMG。
+- 输出文件已存在时拒绝覆盖。
+- 拼合结果始终只有一个 IMG；NPK 输出也严格只有一个 IMG 条目。
+- 本地项目、橱窗和备份均不加密。
+- 不使用 `localStorage` 自动恢复会话。
+- 不包含上传、云同步、账号或远程素材库功能。
 
-## 设计文件
+## 工程结构
 
-- `DESIGN.md`：产品、交互、数据、架构、算法、验证与实施阶段的详细设计。
-- `docs/ui-prototype.html`：无需依赖外部资源、可直接用浏览器打开的交互式 UI 初稿。
+```text
+crates/avatar-workbench-core/  纯 Rust 领域模型、解析、拼合、染色、存储与导出
+src-tauri/                     Tauri 2 桌面命令层和 Windows 应用入口
+src/                           TypeScript UI、视图模型和交互
+docs/ui-prototype.html         设计阶段 HTML 原型
+DESIGN.md                      详细产品与技术设计
+```
 
-## 本阶段不包含
+IMG/NPK 格式能力复用相邻项目
+`../dnf_img_compositor/crates/dnf-assets` 和
+`../dnf_img_compositor/crates/dnflib`，避免维护第三份格式库分支。
 
-- Rust/Cargo 工程初始化
-- Tauri 命令实现
-- NPK/IMG 写入实现
-- 实际图像解码、合成或染色
-- 安装包、发布、版本登记或远程仓库操作
+## 本地开发
 
+要求：
+
+- Rust stable，Windows GNU 工具链
+- Node.js 22 或兼容版本
+- npm
+- WebView2 Runtime
+
+安装前端依赖：
+
+```powershell
+npm install
+```
+
+运行开发版：
+
+```powershell
+npm run tauri:dev
+```
+
+## 测试
+
+```powershell
+npm test
+npm run build
+cargo fmt --all -- --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+桌面烟雾测试：
+
+```powershell
+cargo build -p dnf-avatar-workbench-app
+.\target\debug\DnfAvatarWorkbench.exe --smoke-test
+```
+
+## 构建 EXE
+
+```powershell
+npm run tauri:build
+```
+
+未启用安装包打包；Release 可执行文件输出到：
+
+```text
+target\release\DnfAvatarWorkbench.exe
+```
+
+运行时橱窗文件位于 EXE 同级的：
+
+```text
+data\wardrobe.json
+```
+
+项目文件由用户主动选择保存位置，扩展名为 `.dnfavatar`。
+
+## Git 与发布边界
+
+本目录使用独立本地 Git 仓库记录开发过程。本阶段不配置远程仓库，不执行
+`push`、Release、上传或发布操作。
