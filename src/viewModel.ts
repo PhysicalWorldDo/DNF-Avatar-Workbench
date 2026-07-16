@@ -72,6 +72,8 @@ export type ClassifiedImportPaths = {
   unsupportedPaths: string[];
 };
 
+export type RepeatedClickState = { key: string; at: number } | null;
+
 export function normalizeNpkSourcePath(path: string): string {
   return path.trim().replaceAll("\\", "/").toLowerCase();
 }
@@ -122,6 +124,46 @@ export function classifyImportPaths(paths: string[]): ClassifiedImportPaths {
     else result.unsupportedPaths.push(path);
   }
   return result;
+}
+
+export function hasSupportedImportPaths(paths: string[]): boolean {
+  const classified = classifyImportPaths(paths);
+  return classified.npkPaths.length > 0 || classified.imgPaths.length > 0;
+}
+
+export function registerRepeatedClick(
+  previous: RepeatedClickState,
+  key: string,
+  at: number,
+  threshold = 500,
+): { repeated: boolean; next: RepeatedClickState } {
+  const elapsed = previous?.key === key ? at - previous.at : Number.POSITIVE_INFINITY;
+  const repeated = elapsed >= 0 && elapsed <= Math.max(0, threshold);
+  return {
+    repeated,
+    next: repeated ? null : { key, at },
+  };
+}
+
+export function pointerDragExceeded(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  threshold = 4,
+): boolean {
+  const minimum = Math.max(0, threshold);
+  const deltaX = currentX - startX;
+  const deltaY = currentY - startY;
+  return deltaX * deltaX + deltaY * deltaY >= minimum * minimum;
+}
+
+export function queueDropPlacement(
+  pointerY: number,
+  targetTop: number,
+  targetHeight: number,
+): "before" | "after" {
+  return pointerY < targetTop + Math.max(0, targetHeight) / 2 ? "before" : "after";
 }
 
 export function createEmptyProject(): Project {
