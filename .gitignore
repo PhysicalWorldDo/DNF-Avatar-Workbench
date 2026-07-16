@@ -1,0 +1,10 @@
+/target/
+/dist/
+/node_modules/
+/data/
+/cache/
+/config/
+*.log
+*.tmp
+*.bak
+
