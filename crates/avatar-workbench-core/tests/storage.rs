@@ -28,4 +28,3 @@ fn project_save_refuses_unapproved_overwrite() {
         .expect_err("existing output must be protected");
     assert!(error.to_string().contains("already exists"));
 }
-

@@ -105,4 +105,3 @@ fn strict_canvas_validation_blocks_mismatched_assets() {
     assert_eq!(diagnostics[0].code, "canvas_mismatch");
     assert!(diagnostics[0].blocking);
 }
-

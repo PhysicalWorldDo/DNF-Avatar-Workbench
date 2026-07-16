@@ -64,7 +64,9 @@ fn standalone_img_can_be_inspected_without_bundled_data() {
     assert_eq!(inspected.asset.frame_count, 2);
     assert_eq!(inspected.asset.canvas.width, 2);
     assert_eq!(inspected.asset.canvas.height, 1);
-    assert!(inspected.thumbnail_data_url.starts_with("data:image/png;base64,"));
+    assert!(inspected
+        .thumbnail_data_url
+        .starts_with("data:image/png;base64,"));
 }
 
 #[test]
@@ -104,7 +106,12 @@ fn exports_exactly_one_img_or_one_entry_npk_and_reopens_both() {
     let img_result = export_img_file(&project, &output_img).expect("export IMG");
     assert_eq!(img_result.img_count, 1);
     assert_eq!(img_result.frame_count, 2);
-    assert_eq!(Img::open_file(&output_img).expect("reopen IMG").frame_count(), 2);
+    assert_eq!(
+        Img::open_file(&output_img)
+            .expect("reopen IMG")
+            .frame_count(),
+        2
+    );
 
     let output_npk = directory.path().join("composed.npk");
     let npk_result = export_npk_file(

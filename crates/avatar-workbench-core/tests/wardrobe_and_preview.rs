@@ -48,7 +48,10 @@ fn smoke_contract_and_packaged_storage_path_are_core_behaviors() {
 fn wardrobe_is_plain_json_and_missing_file_means_empty_store() {
     let directory = tempfile::tempdir().expect("temp directory");
     let path = directory.path().join("data").join("wardrobe.json");
-    assert!(load_wardrobe(&path).expect("empty wardrobe").cards.is_empty());
+    assert!(load_wardrobe(&path)
+        .expect("empty wardrobe")
+        .cards
+        .is_empty());
 
     let card = WardrobeCard::new("蓝色套装", "常用搭配", Project::new("look"));
     save_wardrobe_card(&path, card.clone()).expect("save wardrobe card");
@@ -56,7 +59,10 @@ fn wardrobe_is_plain_json_and_missing_file_means_empty_store() {
     let raw = fs::read_to_string(&path).expect("read plain JSON");
     assert!(raw.trim_start().starts_with('{'));
     assert!(raw.contains("蓝色套装"));
-    assert_eq!(load_wardrobe(&path).expect("reload").cards, vec![card.clone()]);
+    assert_eq!(
+        load_wardrobe(&path).expect("reload").cards,
+        vec![card.clone()]
+    );
 
     delete_wardrobe_card(&path, &card.id).expect("delete card");
     assert!(load_wardrobe(&path).expect("reload empty").cards.is_empty());
@@ -67,13 +73,14 @@ fn frame_page_and_composed_preview_return_png_data_urls() {
     let directory = tempfile::tempdir().expect("temp directory");
     let img_path = directory.path().join("part.img");
     write_img(&img_path);
-    let inspected =
-        avatar_workbench_core::inspect_standalone_img(&img_path).expect("inspect IMG");
+    let inspected = avatar_workbench_core::inspect_standalone_img(&img_path).expect("inspect IMG");
 
     let page = load_asset_frame_page(&inspected.asset, 0, 12).expect("load frame page");
     assert_eq!(page.total_frames, 1);
     assert_eq!(page.frames.len(), 1);
-    assert!(page.frames[0].data_url.starts_with("data:image/png;base64,"));
+    assert!(page.frames[0]
+        .data_url
+        .starts_with("data:image/png;base64,"));
 
     let mut project = Project::new("preview");
     project.canvas = Some(CanvasSize {
