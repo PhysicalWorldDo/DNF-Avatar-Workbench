@@ -213,6 +213,82 @@ pub struct ExportResult {
     pub img_count: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameThumbnail {
+    pub frame_index: usize,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub canvas_width: i32,
+    pub canvas_height: i32,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FramePage {
+    pub total_frames: usize,
+    pub start_index: usize,
+    pub frames: Vec<FrameThumbnail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewPayload {
+    pub frame_index: usize,
+    pub frame_count: usize,
+    pub width: u32,
+    pub height: u32,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WardrobeCard {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    pub favorite: bool,
+    pub note: String,
+    pub created_at_ms: u64,
+    pub updated_at_ms: u64,
+    pub project: Project,
+}
+
+impl WardrobeCard {
+    pub fn new(name: impl Into<String>, group: impl Into<String>, project: Project) -> Self {
+        let timestamp = current_timestamp_ms();
+        Self {
+            id: format!("wardrobe-{:x}", unique_stamp()),
+            name: name.into(),
+            group: group.into(),
+            favorite: false,
+            note: String::new(),
+            created_at_ms: timestamp,
+            updated_at_ms: timestamp,
+            project,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WardrobeStore {
+    pub schema_version: u32,
+    pub cards: Vec<WardrobeCard>,
+}
+
+impl Default for WardrobeStore {
+    fn default() -> Self {
+        Self {
+            schema_version: 1,
+            cards: Vec::new(),
+        }
+    }
+}
+
 pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     let assets = project
@@ -476,6 +552,107 @@ pub fn load_project_sources(
         sources.insert(asset.id.clone(), frames);
     }
     Ok(sources)
+}
+
+pub fn load_asset_frame_page(
+    asset: &Asset,
+    start_index: usize,
+    count: usize,
+) -> Result<FramePage, WorkbenchError> {
+    if count == 0 || count > 64 {
+        return Err(WorkbenchError::Validation(
+            "frame page size must be between 1 and 64".into(),
+        ));
+    }
+    let image = open_asset_image(asset)?;
+    let total_frames = image.frame_count();
+    if start_index > total_frames {
+        return Err(WorkbenchError::Validation(format!(
+            "frame start {start_index} exceeds frame count {total_frames}"
+        )));
+    }
+    let end = start_index.saturating_add(count).min(total_frames);
+    let frames = (start_index..end)
+        .map(|frame_index| {
+            let decoded = image.decode_rgba(frame_index)?;
+            let png = encode_png(decoded.width, decoded.height, &decoded.pixels)?;
+            Ok(FrameThumbnail {
+                frame_index,
+                width: decoded.width,
+                height: decoded.height,
+                x: decoded.x,
+                y: decoded.y,
+                canvas_width: decoded.canvas_width,
+                canvas_height: decoded.canvas_height,
+                data_url: format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(png)
+                ),
+            })
+        })
+        .collect::<Result<Vec<_>, WorkbenchError>>()?;
+    Ok(FramePage {
+        total_frames,
+        start_index,
+        frames,
+    })
+}
+
+pub fn preview_project_frame(
+    project: &Project,
+    frame_index: usize,
+) -> Result<PreviewPayload, WorkbenchError> {
+    let sources = load_project_sources(project)?;
+    let frames = compose_frames(project, &sources)?;
+    let frame = frames.get(frame_index).ok_or_else(|| {
+        WorkbenchError::Validation(format!(
+            "preview frame {frame_index} exceeds frame count {}",
+            frames.len()
+        ))
+    })?;
+    let png = encode_png(frame.width, frame.height, &frame.pixels)?;
+    Ok(PreviewPayload {
+        frame_index,
+        frame_count: frames.len(),
+        width: frame.width,
+        height: frame.height,
+        data_url: format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ),
+    })
+}
+
+pub fn load_wardrobe(path: &Path) -> Result<WardrobeStore, WorkbenchError> {
+    if !path.exists() {
+        return Ok(WardrobeStore::default());
+    }
+    Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+}
+
+pub fn save_wardrobe_card(
+    path: &Path,
+    mut card: WardrobeCard,
+) -> Result<WardrobeStore, WorkbenchError> {
+    let mut store = load_wardrobe(path)?;
+    if let Some(existing) = store.cards.iter_mut().find(|existing| existing.id == card.id) {
+        card.updated_at_ms = current_timestamp_ms();
+        *existing = card;
+    } else {
+        store.cards.insert(0, card);
+    }
+    write_plain_json_atomic(path, &store)?;
+    Ok(store)
+}
+
+pub fn delete_wardrobe_card(
+    path: &Path,
+    card_id: &str,
+) -> Result<WardrobeStore, WorkbenchError> {
+    let mut store = load_wardrobe(path)?;
+    store.cards.retain(|card| card.id != card_id);
+    write_plain_json_atomic(path, &store)?;
+    Ok(store)
 }
 
 pub fn export_img_file(
@@ -830,6 +1007,62 @@ fn encode_png(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, Workben
 fn decode_entry_name(raw: &[u8]) -> String {
     let (decoded, _, _) = encoding_rs::EUC_KR.decode(raw);
     decoded.replace('\\', "/")
+}
+
+fn write_plain_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), WorkbenchError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(value)?;
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("json");
+    let temporary = path.with_extension(format!("{extension}.{}.tmp", std::process::id()));
+    if temporary.exists() {
+        fs::remove_file(&temporary)?;
+    }
+    let mut file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&temporary)?;
+    if let Err(error) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error.into());
+    }
+    drop(file);
+    serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&temporary)?)?;
+    if path.exists() {
+        let backup = path.with_extension(format!("{extension}.bak"));
+        if backup.exists() {
+            fs::remove_file(&backup)?;
+        }
+        fs::rename(path, &backup)?;
+        if let Err(error) = fs::rename(&temporary, path) {
+            let _ = fs::rename(&backup, path);
+            let _ = fs::remove_file(&temporary);
+            return Err(error.into());
+        }
+    } else {
+        fs::rename(temporary, path)?;
+    }
+    Ok(())
+}
+
+fn unique_stamp() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+}
+
+fn current_timestamp_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
 }
 
 fn draw_source(
