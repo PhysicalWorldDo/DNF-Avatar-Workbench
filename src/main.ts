@@ -18,6 +18,7 @@ import {
   normalizeNpkSourcePath,
   pointerDragExceeded,
   queueDropPlacement,
+  registerRepeatedClick,
   removeQueueItem,
   recomputeProjectCanvas,
   reorderQueueItem,
@@ -30,6 +31,7 @@ import {
   type ExportTarget,
   type Project,
   type QueueItem,
+  type RepeatedClickState,
 } from "./viewModel";
 import { hexToRgb, renderAppShell } from "./ui";
 import "./styles.css";
@@ -140,6 +142,7 @@ let activeNpkImportPath = "";
 let desktopFileDragActive = false;
 let queuePointerDrag: QueuePointerDrag | null = null;
 let suppressQueueClick = false;
+let lastAssetClick: RepeatedClickState = null;
 const thumbnails = new Map<string, string>();
 const assetImportErrors = new Map<string, string>();
 
@@ -148,6 +151,7 @@ function resetSourceSessionState(): void {
   expandedNpkSourceKeys.clear();
   selectedBrowserKey = "";
   selectedAssetId = "";
+  lastAssetClick = null;
   activeNpkImportPath = "";
   thumbnails.clear();
   assetImportErrors.clear();
@@ -463,7 +467,12 @@ async function selectBrowserItem(key: string): Promise<void> {
 }
 
 async function addSelectedAsset(): Promise<void> {
-  const item = browserItems().find((entry) => entry.key === selectedBrowserKey);
+  await addBrowserAssetToQueue(selectedBrowserKey);
+}
+
+async function addBrowserAssetToQueue(key: string): Promise<void> {
+  selectedBrowserKey = key;
+  const item = browserItems().find((entry) => entry.key === key);
   if (!item) return;
   try {
     const asset = await ensureBrowserAsset(item);
@@ -1366,13 +1375,15 @@ function attachEvents(): void {
       return;
     }
     const card = target.closest<HTMLElement>("[data-browser-key]");
-    if (card) void selectBrowserItem(card.dataset.browserKey ?? "");
-  });
-  el("asset-list").addEventListener("dblclick", (event) => {
-    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-browser-key]");
     if (!card) return;
-    selectedBrowserKey = card.dataset.browserKey ?? "";
-    void addSelectedAsset();
+    const key = card.dataset.browserKey ?? "";
+    const click = registerRepeatedClick(lastAssetClick, key, performance.now());
+    lastAssetClick = click.next;
+    if (click.repeated) {
+      void addBrowserAssetToQueue(key);
+      return;
+    }
+    void selectBrowserItem(key);
   });
   el("queue-list").addEventListener("click", (event) => {
     if (suppressQueueClick) {
