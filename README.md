@@ -2,15 +2,21 @@
 
 项目目录：`dnf_avatar_workbench`
 
-当前版本：`0.1.0`
+当前版本：`0.1.1`
 
-当前阶段：v0.1 本地实现与构建完成，禁止上传。
+当前阶段：v0.1.1 本地修复与构建，禁止上传。
+
+## v0.1.1 修复
+
+- 对画布元数据为 `0×0` 的合法旧 IMG，按全部帧的尺寸和坐标安全推导有效画布，不再误报 `image dimensions or buffer size overflow`。
+- NPK 在资源库中按来源独立分组并默认收起；点击 NPK 来源行后，只展开该 NPK 内的 IMG。
+- 项目直接编译 `E:\DNFAutoPlay\DNFlibrary\dnflib` 的最新 C 源码，可通过 `DNFLIB_SOURCE_DIR` 覆盖源码目录。
 
 ## 功能
 
 - 启动时创建空工作台，不扫描目录、不恢复历史项目、不预加载时装数据。
 - 只读导入独立 `.img` 文件。
-- 只读导入 `.npk` 文件，先读取 IMG 索引，选中条目后再按需解析。
+- 只读导入 `.npk` 文件，按 NPK 折叠分组显示 IMG 索引，选中条目后再按需解析。
 - 从资源库选择 IMG 加入拼合队列。
 - 调整前后层级、显示状态、锁定状态、时装部位、X/Y 偏移和短帧策略。
 - 逐帧预览多图层拼合结果；队列最上方是最前层、最后绘制。
@@ -41,9 +47,10 @@ docs/ui-prototype.html         设计阶段 HTML 原型
 DESIGN.md                      详细产品与技术设计
 ```
 
-IMG/NPK 格式能力复用相邻项目
-`../dnf_img_compositor/crates/dnf-assets` 和
-`../dnf_img_compositor/crates/dnflib`，避免维护第三份格式库分支。
+NPK 索引能力复用相邻项目的
+`../dnf_img_compositor/crates/dnf-assets`。本项目的 Rust FFI 包装位于
+`crates/dnflib`，构建时直接编译最新的
+`E:\DNFAutoPlay\DNFlibrary\dnflib` C 源码，不复制其源文件。
 
 ## 本地开发
 
