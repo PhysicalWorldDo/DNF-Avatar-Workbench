@@ -936,8 +936,11 @@ fn merge_declared_dimension(
     declared: &mut Option<i32>,
     candidate: i32,
 ) -> Result<(), WorkbenchError> {
-    if candidate <= 0 {
+    if candidate == 0 {
         return Ok(());
+    }
+    if candidate < 0 {
+        return Err(WorkbenchError::SizeOverflow);
     }
     if declared.is_some_and(|value| value != candidate) {
         return Err(WorkbenchError::InconsistentCanvas);
@@ -960,8 +963,10 @@ fn effective_canvas_dimension(declared: Option<i32>, inferred: i64) -> Result<u3
 }
 
 fn decoded_canvas_dimension(declared: i32, inferred: u32) -> Result<u32, WorkbenchError> {
-    if declared <= 0 {
+    if declared == 0 {
         Ok(inferred)
+    } else if declared < 0 {
+        Err(WorkbenchError::SizeOverflow)
     } else {
         u32::try_from(declared).map_err(|_| WorkbenchError::SizeOverflow)
     }
