@@ -147,3 +147,31 @@ fn export_refuses_existing_output_and_unsafe_npk_entry_path() {
     assert!(!unsafe_npk.exists());
 }
 
+#[test]
+fn export_only_reads_assets_that_participate_in_the_visible_queue() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let source_path = directory.path().join("coat.img");
+    fs::write(&source_path, sample_img_bytes()).expect("write source IMG");
+    let inspected = inspect_standalone_img(&source_path).expect("inspect source");
+
+    let mut unused_missing_asset = inspected.asset.clone();
+    unused_missing_asset.id = "unused-missing".into();
+    unused_missing_asset.display_name = "unused-missing.img".into();
+    unused_missing_asset.kind = avatar_workbench_core::SourceKind::StandaloneImg {
+        path: directory
+            .path()
+            .join("unused-missing.img")
+            .display()
+            .to_string(),
+    };
+
+    let mut project = Project::new("load only visible queue assets");
+    project.canvas = Some(inspected.asset.canvas);
+    project.assets = vec![inspected.asset.clone(), unused_missing_asset];
+    project.queue.push(queue_item(&inspected.asset.id));
+
+    let output_img = directory.path().join("visible-only.img");
+    export_img_file(&project, &output_img)
+        .expect("an unused missing library asset must not block export");
+    assert!(output_img.exists());
+}
