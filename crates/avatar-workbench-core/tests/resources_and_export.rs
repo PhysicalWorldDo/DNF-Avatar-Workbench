@@ -1,0 +1,149 @@
+use std::fs;
+
+use avatar_workbench_core::{
+    export_img_file, export_npk_file, inspect_npk, inspect_npk_entry, inspect_standalone_img,
+    FramePolicy, Project, QueueItem,
+};
+use dnf_assets::NpkEntryIndex;
+use dnflib::{Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
+
+fn sample_img_bytes() -> Vec<u8> {
+    let mut builder = ImgBuilder::new().expect("IMG builder");
+    builder
+        .add_frame_rgba(
+            &[255, 0, 0, 255, 0, 0, 255, 255],
+            2,
+            1,
+            0,
+            0,
+            2,
+            1,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("first frame");
+    builder
+        .add_frame_rgba(
+            &[0, 255, 0, 255, 255, 255, 0, 255],
+            2,
+            1,
+            0,
+            0,
+            2,
+            1,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("second frame");
+    builder.save_to_vec().expect("IMG bytes")
+}
+
+fn queue_item(asset_id: &str) -> QueueItem {
+    QueueItem {
+        instance_id: "instance-1".into(),
+        asset_id: asset_id.into(),
+        visible: true,
+        locked: false,
+        slot: "上衣".into(),
+        offset_x: 0,
+        offset_y: 0,
+        frame_policy: FramePolicy::TransparentAfterEnd,
+        dye: None,
+    }
+}
+
+#[test]
+fn standalone_img_can_be_inspected_without_bundled_data() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("coat.img");
+    fs::write(&img_path, sample_img_bytes()).expect("write IMG fixture");
+
+    let inspected = inspect_standalone_img(&img_path).expect("inspect standalone IMG");
+
+    assert_eq!(inspected.asset.display_name, "coat.img");
+    assert_eq!(inspected.asset.frame_count, 2);
+    assert_eq!(inspected.asset.canvas.width, 2);
+    assert_eq!(inspected.asset.canvas.height, 1);
+    assert!(inspected.thumbnail_data_url.starts_with("data:image/png;base64,"));
+}
+
+#[test]
+fn npk_index_lists_only_img_entries_and_selected_entry_is_inspected() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let npk_path = directory.path().join("avatar.npk");
+    let mut npk = NpkBuilder::new().expect("NPK builder");
+    npk.add_entry("sprite/avatar/coat.img", &sample_img_bytes())
+        .expect("IMG entry");
+    npk.add_entry("docs/readme.txt", b"not an image")
+        .expect("non IMG entry");
+    npk.save_file(&npk_path, true).expect("save NPK");
+
+    let inspection = inspect_npk(&npk_path).expect("inspect NPK");
+    assert_eq!(inspection.entries.len(), 1);
+    assert_eq!(inspection.entries[0].logical_path, "sprite/avatar/coat.img");
+
+    let selected =
+        inspect_npk_entry(&npk_path, inspection.entries[0].entry_index).expect("inspect IMG");
+    assert_eq!(selected.asset.frame_count, 2);
+    assert_eq!(selected.asset.logical_path, "sprite/avatar/coat.img");
+}
+
+#[test]
+fn exports_exactly_one_img_or_one_entry_npk_and_reopens_both() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let source_path = directory.path().join("coat.img");
+    fs::write(&source_path, sample_img_bytes()).expect("write source IMG");
+    let inspected = inspect_standalone_img(&source_path).expect("inspect source");
+
+    let mut project = Project::new("export");
+    project.canvas = Some(inspected.asset.canvas);
+    project.assets.push(inspected.asset.clone());
+    project.queue.push(queue_item(&inspected.asset.id));
+
+    let output_img = directory.path().join("composed.img");
+    let img_result = export_img_file(&project, &output_img).expect("export IMG");
+    assert_eq!(img_result.img_count, 1);
+    assert_eq!(img_result.frame_count, 2);
+    assert_eq!(Img::open_file(&output_img).expect("reopen IMG").frame_count(), 2);
+
+    let output_npk = directory.path().join("composed.npk");
+    let npk_result = export_npk_file(
+        &project,
+        &output_npk,
+        "sprite/character/workbench/avatar/composed.img",
+    )
+    .expect("export NPK");
+    assert_eq!(npk_result.img_count, 1);
+    let index = NpkEntryIndex::load(&output_npk).expect("reopen NPK");
+    assert_eq!(index.entries().len(), 1);
+    assert!(index
+        .find_img_entry("sprite/character/workbench/avatar/composed.img")
+        .is_some());
+}
+
+#[test]
+fn export_refuses_existing_output_and_unsafe_npk_entry_path() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let source_path = directory.path().join("coat.img");
+    fs::write(&source_path, sample_img_bytes()).expect("write source IMG");
+    let inspected = inspect_standalone_img(&source_path).expect("inspect source");
+    let mut project = Project::new("export safety");
+    project.canvas = Some(inspected.asset.canvas);
+    project.assets.push(inspected.asset.clone());
+    project.queue.push(queue_item(&inspected.asset.id));
+
+    let existing = directory.path().join("existing.img");
+    fs::write(&existing, b"keep").expect("existing output");
+    assert!(export_img_file(&project, &existing)
+        .expect_err("must refuse overwrite")
+        .to_string()
+        .contains("already exists"));
+
+    let unsafe_npk = directory.path().join("unsafe.npk");
+    assert!(export_npk_file(&project, &unsafe_npk, "../escape.img")
+        .expect_err("must reject traversal")
+        .to_string()
+        .contains("unsafe"));
+    assert!(!unsafe_npk.exists());
+}
+
