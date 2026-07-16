@@ -47,12 +47,23 @@ type HasSupportedImportPaths = (paths: string[]) => boolean;
 type FashionLayerMatch = {
   tag: string;
   values: readonly number[];
-  order: number;
+  defaultOrder: number;
   maskNumber: number | null;
   familyPath: string;
 };
 type ResolveFashionLayer = (path: string) => FashionLayerMatch | null;
-type AutoArrangeFashionQueue = (project: Project) => {
+type FashionLayerChoice = {
+  key: string;
+  tag: string;
+  values: readonly number[];
+  defaultValue: number;
+  displayName: string;
+};
+type FashionLayerChoicesForQueue = (project: Project) => FashionLayerChoice[];
+type AutoArrangeFashionQueue = (
+  project: Project,
+  selectedOrders?: Readonly<Record<string, number>>,
+) => {
   project: Project;
   recognizedCount: number;
   unrecognizedCount: number;
@@ -346,7 +357,7 @@ assert.deepEqual(
       {
         tag: "coat_a",
         values: [1800, 1899],
-        order: 1899,
+        defaultOrder: 1800,
         maskNumber: 2,
         familyPath: "character/swordman/equipment/avatar/coat/sm_coat5300a.img",
       },
@@ -356,7 +367,8 @@ assert.deepEqual(
       "belt_c1",
     );
     assert.equal(
-      resolveFashionLayer("Character/gunner/Equipment/Avatar/hair/gn_hair3300d.img")?.order,
+      resolveFashionLayer("Character/gunner/Equipment/Avatar/hair/gn_hair3300d.img")
+        ?.defaultOrder,
       400,
     );
     assert.equal(
@@ -368,16 +380,25 @@ assert.deepEqual(
 }
 
 {
+  const fashionLayerChoicesForQueue = Reflect.get(
+    viewModelModule,
+    "fashionLayerChoicesForQueue",
+  ) as FashionLayerChoicesForQueue | undefined;
   const autoArrangeFashionQueue = Reflect.get(
     viewModelModule,
     "autoArrangeFashionQueue",
   ) as AutoArrangeFashionQueue | undefined;
   assert.equal(
+    typeof fashionLayerChoicesForQueue,
+    "function",
+    "multi-value fashion layers must be presented for user selection",
+  );
+  assert.equal(
     typeof autoArrangeFashionQueue,
     "function",
     "automatic compose must reorder the current queue only",
   );
-  if (autoArrangeFashionQueue) {
+  if (fashionLayerChoicesForQueue && autoArrangeFashionQueue) {
     const makeAsset = (id: string, path: string): Asset => ({
       ...coat,
       id,
@@ -421,7 +442,31 @@ assert.deepEqual(
       canvas,
     };
 
-    const result = autoArrangeFashionQueue(project);
+    const choices = fashionLayerChoicesForQueue(project);
+    assert.equal(choices.length, 2);
+    const capChoice = choices.find((choice) => choice.tag === "cap_a");
+    const coatChoice = choices.find((choice) => choice.tag === "coat_a");
+    assert.deepEqual(capChoice?.values, [300, 700, 2100, 2500]);
+    assert.equal(capChoice?.defaultValue, 300);
+    assert.equal(coatChoice?.defaultValue, 1800);
+    assert.equal(
+      choices.filter((choice) => choice.tag === "coat_a").length,
+      1,
+      "base IMG and mask IMGs must share one layer choice",
+    );
+
+    const defaultResult = autoArrangeFashionQueue(project);
+    assert.deepEqual(
+      defaultResult.project.queue.map((item) => item.assetId),
+      ["hair", "coat-mask2", "coat-mask1", "coat-base", "shoes", "cap", "unknown"],
+    );
+
+    assert.ok(capChoice);
+    assert.ok(coatChoice);
+    const result = autoArrangeFashionQueue(project, {
+      [capChoice!.key]: 2500,
+      [coatChoice!.key]: 1899,
+    });
     assert.deepEqual(
       result.project.queue.map((item) => item.assetId),
       ["cap", "hair", "coat-mask2", "coat-mask1", "coat-base", "shoes", "unknown"],
@@ -436,7 +481,10 @@ assert.deepEqual(
       "reordering must preserve dye, offsets, visibility, lock state, and frame policy",
     );
 
-    const alreadySorted = autoArrangeFashionQueue(result.project);
+    const alreadySorted = autoArrangeFashionQueue(result.project, {
+      [capChoice!.key]: 2500,
+      [coatChoice!.key]: 1899,
+    });
     assert.equal(alreadySorted.changed, false);
     assert.strictEqual(alreadySorted.project, result.project);
 
