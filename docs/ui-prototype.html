@@ -1,0 +1,3450 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DNF 时装拼合 · UI 设计初稿</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --surface: #111620;
+      --surface-2: #161d29;
+      --surface-3: #1c2533;
+      --line: #293448;
+      --line-soft: #202a3a;
+      --text: #eef4ff;
+      --muted: #8f9eb4;
+      --muted-2: #66758a;
+      --primary: #4ed7e8;
+      --primary-strong: #27aec2;
+      --primary-soft: rgba(78, 215, 232, .12);
+      --purple: #a985ff;
+      --purple-soft: rgba(169, 133, 255, .13);
+      --success: #6edaa5;
+      --success-soft: rgba(110, 218, 165, .12);
+      --warning: #f4b85a;
+      --warning-soft: rgba(244, 184, 90, .13);
+      --danger: #ff7185;
+      --danger-soft: rgba(255, 113, 133, .12);
+      --radius: 12px;
+      --shadow: 0 18px 48px rgba(0, 0, 0, .28);
+      --font: Inter, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button {
+      color: inherit;
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-rows: 66px 1fr 32px;
+      width: 100%;
+      height: 100%;
+      min-width: 1120px;
+    }
+
+    .topbar {
+      display: grid;
+      grid-template-columns: minmax(260px, .9fr) auto minmax(500px, 1.3fr);
+      align-items: center;
+      gap: 18px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--line);
+      background:
+        radial-gradient(circle at 20% -100%, rgba(78, 215, 232, .18), transparent 45%),
+        rgba(15, 20, 29, .96);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, .18);
+      z-index: 10;
+    }
+
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border: 1px solid rgba(78, 215, 232, .42);
+      border-radius: 11px;
+      background:
+        linear-gradient(145deg, rgba(78, 215, 232, .22), rgba(78, 215, 232, .04)),
+        var(--surface-2);
+      color: var(--primary);
+      font-weight: 800;
+      letter-spacing: -.5px;
+      box-shadow: inset 0 0 18px rgba(78, 215, 232, .08);
+    }
+
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 16px;
+      font-weight: 740;
+      white-space: nowrap;
+    }
+
+    .prototype-badge {
+      padding: 3px 7px;
+      border: 1px solid rgba(244, 184, 90, .35);
+      border-radius: 999px;
+      color: var(--warning);
+      background: var(--warning-soft);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .project-name {
+      max-width: 240px;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .page-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--line-soft);
+      border-radius: 11px;
+      background: rgba(7, 10, 15, .45);
+    }
+
+    .page-tab {
+      min-width: 86px;
+      padding: 8px 14px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: .15s ease;
+    }
+
+    .page-tab:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, .04);
+    }
+
+    .page-tab.active {
+      color: var(--text);
+      background: var(--surface-3);
+      box-shadow: 0 3px 12px rgba(0, 0, 0, .22);
+    }
+
+    .page-tab[data-page="dye"].active {
+      color: #decfff;
+      background: var(--purple-soft);
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .btn,
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: #dbe6f7;
+      cursor: pointer;
+      transition: border-color .15s ease, background .15s ease, transform .08s ease;
+    }
+
+    .btn {
+      padding: 0 11px;
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      width: 30px;
+      min-height: 30px;
+      padding: 0;
+      font-size: 13px;
+    }
+
+    .btn:hover,
+    .icon-btn:hover {
+      border-color: #40506a;
+      background: var(--surface-3);
+    }
+
+    .btn:active,
+    .icon-btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn.primary {
+      border-color: rgba(78, 215, 232, .5);
+      background: linear-gradient(180deg, #40c8db, #2daec1);
+      color: #06171b;
+      font-weight: 760;
+      box-shadow: 0 6px 22px rgba(46, 190, 208, .18);
+    }
+
+    .btn.primary:hover {
+      background: linear-gradient(180deg, #5cdeed, #35bbcf);
+    }
+
+    .btn.purple {
+      border-color: rgba(169, 133, 255, .45);
+      background: linear-gradient(180deg, #a985ff, #8262d3);
+      color: #120d20;
+      font-weight: 760;
+    }
+
+    .btn.ghost {
+      background: transparent;
+    }
+
+    .btn.danger {
+      border-color: rgba(255, 113, 133, .36);
+      color: #ffc5ce;
+      background: var(--danger-soft);
+    }
+
+    .btn:disabled,
+    .icon-btn:disabled {
+      opacity: .42;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn.small {
+      min-height: 29px;
+      padding: 0 9px;
+      border-radius: 7px;
+      font-size: 12px;
+    }
+
+    .workspace {
+      position: relative;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .page {
+      display: none;
+      width: 100%;
+      height: 100%;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    .compose-grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 25%) minmax(430px, 1fr) minmax(330px, 28%);
+      gap: 1px;
+      width: 100%;
+      height: 100%;
+      background: var(--line);
+    }
+
+    .panel {
+      min-width: 0;
+      min-height: 0;
+      background: var(--surface);
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 52px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 14px;
+      font-weight: 720;
+    }
+
+    .count-badge {
+      min-width: 22px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      color: var(--muted);
+      text-align: center;
+      font-size: 11px;
+    }
+
+    .subtle {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .source-panel {
+      display: grid;
+      grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    }
+
+    .source-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 11px 12px 9px;
+    }
+
+    .search-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 106px;
+      gap: 7px;
+      padding: 0 12px 9px;
+    }
+
+    .input,
+    .select,
+    .number-input,
+    .textarea {
+      width: 100%;
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      outline: none;
+      background: #0d121b;
+      color: var(--text);
+      transition: border-color .15s ease, box-shadow .15s ease;
+    }
+
+    .input,
+    .select,
+    .number-input {
+      padding: 0 10px;
+    }
+
+    .textarea {
+      min-height: 76px;
+      padding: 9px 10px;
+      resize: vertical;
+    }
+
+    .input:focus,
+    .select:focus,
+    .number-input:focus,
+    .textarea:focus {
+      border-color: rgba(78, 215, 232, .7);
+      box-shadow: 0 0 0 3px rgba(78, 215, 232, .08);
+    }
+
+    .filter-tabs {
+      display: flex;
+      gap: 6px;
+      padding: 0 12px 10px;
+      overflow-x: auto;
+    }
+
+    .filter-chip {
+      flex: 0 0 auto;
+      padding: 5px 9px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .filter-chip.active {
+      border-color: rgba(78, 215, 232, .42);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .asset-list,
+    .queue-list,
+    .dye-target-list,
+    .wardrobe-cards {
+      overflow: auto;
+      scrollbar-color: #344158 transparent;
+      scrollbar-width: thin;
+    }
+
+    .asset-list {
+      padding: 0 8px 10px;
+    }
+
+    .asset-card {
+      display: grid;
+      grid-template-columns: 50px minmax(0, 1fr);
+      gap: 10px;
+      margin: 0 3px 7px;
+      padding: 9px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, .025);
+      cursor: pointer;
+      transition: .14s ease;
+    }
+
+    .asset-card:hover {
+      border-color: var(--line);
+      background: rgba(255, 255, 255, .045);
+    }
+
+    .asset-card.selected {
+      border-color: rgba(78, 215, 232, .48);
+      background: var(--primary-soft);
+      box-shadow: inset 3px 0 0 var(--primary);
+    }
+
+    .asset-card.incompatible {
+      border-color: rgba(255, 113, 133, .18);
+    }
+
+    .asset-thumb {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 50px;
+      height: 50px;
+      overflow: hidden;
+      border: 1px solid #344158;
+      border-radius: 8px;
+      background:
+        linear-gradient(45deg, #202938 25%, transparent 25%),
+        linear-gradient(-45deg, #202938 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #202938 75%),
+        linear-gradient(-45deg, transparent 75%, #202938 75%),
+        #151c27;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+      background-size: 12px 12px;
+      color: var(--primary);
+      font-weight: 800;
+      font-size: 10px;
+    }
+
+    .asset-thumb::after {
+      content: "";
+      width: 20px;
+      height: 30px;
+      border: 2px solid currentColor;
+      border-radius: 10px 10px 7px 7px;
+      opacity: .7;
+      transform: rotate(var(--tilt, 0deg));
+    }
+
+    .asset-thumb.hair {
+      color: #d8994d;
+    }
+
+    .asset-thumb.coat {
+      color: #68b6ff;
+    }
+
+    .asset-thumb.skin {
+      color: #e4ae91;
+    }
+
+    .asset-thumb.pants {
+      color: #7891c5;
+    }
+
+    .asset-thumb.cap {
+      color: #ec718a;
+    }
+
+    .asset-thumb.weapon {
+      color: #c5d2dd;
+      --tilt: -28deg;
+    }
+
+    .asset-thumb.mask {
+      color: #a985ff;
+    }
+
+    .asset-main {
+      min-width: 0;
+    }
+
+    .asset-name {
+      margin: 1px 0 5px;
+      overflow: hidden;
+      color: #edf4ff;
+      font-size: 12.5px;
+      font-weight: 680;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .asset-meta,
+    .asset-tags {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+
+    .asset-tags {
+      margin-top: 6px;
+    }
+
+    .tag {
+      padding: 2px 5px;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: rgba(0, 0, 0, .14);
+      color: #aab7ca;
+      line-height: 1.25;
+    }
+
+    .tag.cyan {
+      border-color: rgba(78, 215, 232, .28);
+      color: var(--primary);
+    }
+
+    .tag.purple {
+      border-color: rgba(169, 133, 255, .32);
+      color: #cdb9ff;
+    }
+
+    .tag.warning {
+      border-color: rgba(244, 184, 90, .32);
+      color: var(--warning);
+    }
+
+    .tag.danger {
+      border-color: rgba(255, 113, 133, .32);
+      color: #ff9caa;
+    }
+
+    .asset-detail {
+      border-top: 1px solid var(--line-soft);
+      background: #0f141d;
+    }
+
+    .asset-detail-inner {
+      padding: 10px 12px 12px;
+    }
+
+    .detail-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+
+    .detail-title {
+      min-width: 0;
+      overflow: hidden;
+      font-size: 12px;
+      font-weight: 700;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .detail-path {
+      max-height: 33px;
+      margin-bottom: 9px;
+      color: var(--muted-2);
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      line-height: 1.45;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+    }
+
+    .detail-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .detail-buttons .wide {
+      grid-column: 1 / -1;
+    }
+
+    .preview-panel {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      min-width: 0;
+      background: #0d1118;
+    }
+
+    .preview-header-left,
+    .preview-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .compat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border: 1px solid rgba(110, 218, 165, .28);
+      border-radius: 999px;
+      color: var(--success);
+      background: var(--success-soft);
+      font-size: 11px;
+    }
+
+    .compat-pill.warning {
+      border-color: rgba(244, 184, 90, .3);
+      color: var(--warning);
+      background: var(--warning-soft);
+    }
+
+    .compat-pill.danger {
+      border-color: rgba(255, 113, 133, .32);
+      color: #ff9eab;
+      background: var(--danger-soft);
+    }
+
+    .preview-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-width: 0;
+      min-height: 0;
+      padding: 18px;
+      overflow: auto;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(54, 77, 110, .16), transparent 48%),
+        #0a0e14;
+    }
+
+    .canvas-wrap {
+      position: relative;
+      width: min(69vh, 92%);
+      max-width: 720px;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      border: 1px solid #2a374b;
+      border-radius: 10px;
+      background:
+        linear-gradient(45deg, #19212d 25%, transparent 25%),
+        linear-gradient(-45deg, #19212d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #19212d 75%),
+        linear-gradient(-45deg, transparent 75%, #19212d 75%),
+        #111721;
+      background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+      background-size: 20px 20px;
+      box-shadow: var(--shadow), inset 0 0 0 1px rgba(255, 255, 255, .02);
+      transition: width .2s ease;
+    }
+
+    .canvas-wrap.zoom-100 {
+      width: 500px;
+      max-width: none;
+    }
+
+    .canvas-wrap.zoom-150 {
+      width: 750px;
+      max-width: none;
+    }
+
+    .canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .canvas-label {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      padding: 5px 7px;
+      border: 1px solid rgba(255, 255, 255, .08);
+      border-radius: 6px;
+      background: rgba(7, 10, 15, .72);
+      color: var(--muted);
+      font-family: Consolas, monospace;
+      font-size: 10px;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+
+    .canvas-empty {
+      position: absolute;
+      inset: 0;
+      display: none;
+      place-items: center;
+      color: var(--muted);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .canvas-empty.show {
+      display: grid;
+    }
+
+    .canvas-empty strong {
+      display: block;
+      margin-bottom: 7px;
+      color: #dce7f7;
+      font-size: 15px;
+    }
+
+    .preview-footer {
+      padding: 10px 14px 11px;
+      border-top: 1px solid var(--line-soft);
+      background: var(--surface);
+    }
+
+    .frame-controls {
+      display: grid;
+      grid-template-columns: auto auto minmax(120px, 1fr) 78px auto;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .frame-readout {
+      color: #dbe7f7;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .preview-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .summary-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .summary-value {
+      color: #cad6e8;
+    }
+
+    .queue-panel {
+      display: grid;
+      grid-template-rows: auto minmax(170px, 1fr) auto;
+      min-width: 0;
+    }
+
+    .queue-hint {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+
+    .queue-list {
+      padding: 8px;
+      background: #0f141d;
+    }
+
+    .queue-empty {
+      display: grid;
+      place-items: center;
+      min-height: 180px;
+      padding: 30px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    .queue-empty strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #dce7f7;
+    }
+
+    .queue-item {
+      position: relative;
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      padding: 8px;
+      border: 1px solid var(--line-soft);
+      border-radius: 9px;
+      background: var(--surface-2);
+      cursor: pointer;
+      transition: .13s ease;
+    }
+
+    .queue-item:hover {
+      border-color: #3a4860;
+    }
+
+    .queue-item.selected {
+      border-color: rgba(78, 215, 232, .52);
+      background: rgba(78, 215, 232, .08);
+      box-shadow: inset 3px 0 0 var(--primary);
+    }
+
+    .queue-item.queue-hidden {
+      opacity: .48;
+    }
+
+    .queue-item.blocked {
+      border-color: rgba(255, 113, 133, .45);
+      background: rgba(255, 113, 133, .06);
+    }
+
+    .queue-item.drag-over {
+      border-color: var(--primary);
+      transform: translateY(2px);
+    }
+
+    .drag-handle {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 34px;
+      color: var(--muted-2);
+      cursor: grab;
+      letter-spacing: -2px;
+      user-select: none;
+    }
+
+    .queue-main {
+      min-width: 0;
+    }
+
+    .queue-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .queue-name {
+      min-width: 0;
+      overflow: hidden;
+      font-size: 12px;
+      font-weight: 680;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .queue-meta {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 10.5px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .queue-tools {
+      display: grid;
+      grid-template-columns: repeat(2, 27px);
+      gap: 3px;
+    }
+
+    .queue-tools .icon-btn {
+      width: 27px;
+      min-height: 25px;
+      border-radius: 6px;
+      font-size: 11px;
+    }
+
+    .group-line {
+      position: absolute;
+      left: 3px;
+      top: 7px;
+      bottom: 7px;
+      width: 2px;
+      border-radius: 3px;
+      background: var(--purple);
+      opacity: .7;
+    }
+
+    .properties {
+      border-top: 1px solid var(--line-soft);
+      background: var(--surface);
+    }
+
+    .properties-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px 8px;
+    }
+
+    .properties-title {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .property-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      max-height: 298px;
+      padding: 0 12px 12px;
+      overflow: auto;
+    }
+
+    .field {
+      min-width: 0;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    .field label {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--muted);
+      font-size: 10.5px;
+    }
+
+    .property-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      grid-column: 1 / -1;
+      margin-top: 2px;
+    }
+
+    .property-empty {
+      grid-column: 1 / -1;
+      padding: 12px 0 18px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+    }
+
+    .dye-grid {
+      display: grid;
+      grid-template-columns: 300px minmax(540px, 1fr) 320px;
+      gap: 1px;
+      width: 100%;
+      height: 100%;
+      background: var(--line);
+    }
+
+    .dye-left,
+    .dye-right {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr);
+      background: var(--surface);
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      margin: 11px 12px;
+      padding: 4px;
+      border: 1px solid var(--line-soft);
+      border-radius: 9px;
+      background: #0c1119;
+    }
+
+    .segment {
+      padding: 7px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    .segment.active {
+      color: #decfff;
+      background: var(--purple-soft);
+    }
+
+    .dye-target-list {
+      padding: 0 9px 10px;
+    }
+
+    .dye-target {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 9px 10px;
+      border: 1px solid var(--line-soft);
+      border-radius: 8px;
+      background: var(--surface-2);
+      color: #dce7f8;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .dye-target.active {
+      border-color: rgba(169, 133, 255, .5);
+      background: var(--purple-soft);
+    }
+
+    .dye-target small {
+      color: var(--muted);
+    }
+
+    .dye-preview {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      min-width: 0;
+      background: #0b0f16;
+    }
+
+    .comparison-header {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 11px 16px 8px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .comparison-stage {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      min-height: 0;
+      padding: 8px 16px 16px;
+    }
+
+    .compare-canvas {
+      position: relative;
+      align-self: center;
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background:
+        linear-gradient(45deg, #19212d 25%, transparent 25%),
+        linear-gradient(-45deg, #19212d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #19212d 75%),
+        linear-gradient(-45deg, transparent 75%, #19212d 75%),
+        #111721;
+      background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+      background-size: 18px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .compare-canvas canvas {
+      width: 100%;
+      height: 100%;
+    }
+
+    .dye-frame {
+      display: grid;
+      grid-template-columns: auto minmax(160px, 420px) auto;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--line-soft);
+      background: var(--surface);
+    }
+
+    .dye-controls {
+      min-height: 0;
+      overflow: auto;
+      padding: 12px;
+    }
+
+    .control-section {
+      margin-bottom: 15px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .control-section:last-child {
+      border-bottom: 0;
+    }
+
+    .control-title {
+      margin: 0 0 10px;
+      color: #dce7f7;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .color-row {
+      display: grid;
+      grid-template-columns: 48px 1fr;
+      gap: 9px;
+      align-items: center;
+    }
+
+    input[type="color"] {
+      width: 48px;
+      height: 38px;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #0d121b;
+      cursor: pointer;
+    }
+
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .swatch {
+      aspect-ratio: 1 / 1;
+      border: 2px solid transparent;
+      border-radius: 7px;
+      background: var(--swatch);
+      cursor: pointer;
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      box-shadow: 0 0 0 2px var(--purple);
+    }
+
+    .support-box {
+      padding: 10px;
+      border: 1px solid rgba(169, 133, 255, .28);
+      border-radius: 9px;
+      background: var(--purple-soft);
+      color: #d8c9fb;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .wardrobe-grid {
+      display: grid;
+      grid-template-columns: 220px minmax(560px, 1fr) 320px;
+      gap: 1px;
+      width: 100%;
+      height: 100%;
+      background: var(--line);
+    }
+
+    .wardrobe-sidebar,
+    .wardrobe-detail {
+      background: var(--surface);
+    }
+
+    .wardrobe-sidebar {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+
+    .group-list {
+      padding: 8px;
+    }
+
+    .group-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      margin-bottom: 4px;
+      padding: 9px 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .group-item:hover {
+      background: rgba(255, 255, 255, .035);
+    }
+
+    .group-item.active {
+      border-color: rgba(78, 215, 232, .3);
+      color: var(--text);
+      background: var(--primary-soft);
+    }
+
+    .group-item span:last-child {
+      color: var(--muted-2);
+      font-size: 11px;
+    }
+
+    .wardrobe-main {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      min-width: 0;
+      background: #0e131b;
+    }
+
+    .wardrobe-toolbar {
+      display: grid;
+      grid-template-columns: minmax(200px, 1fr) auto auto;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line-soft);
+      background: var(--surface);
+    }
+
+    .wardrobe-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      align-content: start;
+      gap: 12px;
+      padding: 14px;
+    }
+
+    .wardrobe-card {
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--surface-2);
+      cursor: pointer;
+      transition: .15s ease;
+    }
+
+    .wardrobe-card:hover {
+      border-color: #40506a;
+      transform: translateY(-1px);
+    }
+
+    .wardrobe-card.selected {
+      border-color: rgba(78, 215, 232, .55);
+      box-shadow: 0 0 0 2px rgba(78, 215, 232, .07);
+    }
+
+    .wardrobe-thumb {
+      position: relative;
+      display: grid;
+      place-items: center;
+      height: 145px;
+      background:
+        radial-gradient(circle at 50% 45%, var(--card-color, #40547a), transparent 9%),
+        linear-gradient(135deg, rgba(255, 255, 255, .03), rgba(0, 0, 0, .18)),
+        #111823;
+    }
+
+    .wardrobe-thumb::before {
+      content: "";
+      width: 52px;
+      height: 92px;
+      border: 5px solid color-mix(in srgb, var(--card-color, #5aa1d8) 78%, white);
+      border-radius: 24px 24px 14px 14px;
+      box-shadow:
+        0 -35px 0 -17px color-mix(in srgb, var(--card-color, #5aa1d8) 70%, white),
+        0 0 30px color-mix(in srgb, var(--card-color, #5aa1d8) 35%, transparent);
+      opacity: .75;
+    }
+
+    .health-dot {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 0 4px rgba(110, 218, 165, .1);
+    }
+
+    .health-dot.changed {
+      background: var(--warning);
+      box-shadow: 0 0 0 4px rgba(244, 184, 90, .1);
+    }
+
+    .wardrobe-card-body {
+      padding: 10px 11px 11px;
+    }
+
+    .wardrobe-card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .wardrobe-card-meta {
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.55;
+    }
+
+    .wardrobe-detail {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+
+    .detail-content {
+      padding: 12px;
+      overflow: auto;
+    }
+
+    .detail-preview {
+      position: relative;
+      display: grid;
+      place-items: center;
+      height: 180px;
+      margin-bottom: 13px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background:
+        linear-gradient(45deg, #19212d 25%, transparent 25%),
+        linear-gradient(-45deg, #19212d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #19212d 75%),
+        linear-gradient(-45deg, transparent 75%, #19212d 75%),
+        #111721;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+      background-size: 16px 16px;
+      color: var(--primary);
+    }
+
+    .detail-preview::before {
+      content: "";
+      width: 58px;
+      height: 104px;
+      border: 5px solid currentColor;
+      border-radius: 26px 26px 15px 15px;
+      opacity: .64;
+    }
+
+    .info-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .info-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid var(--line-soft);
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .info-row strong {
+      max-width: 62%;
+      color: #dce7f7;
+      font-weight: 600;
+      text-align: right;
+    }
+
+    .detail-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      padding: 11px 12px;
+      border-top: 1px solid var(--line-soft);
+    }
+
+    .detail-actions .wide {
+      grid-column: 1 / -1;
+    }
+
+    .statusbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 0 12px;
+      border-top: 1px solid var(--line);
+      background: #0b1017;
+      color: var(--muted-2);
+      font-size: 10.5px;
+      white-space: nowrap;
+    }
+
+    .status-left,
+    .status-right {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .status-ready {
+      color: var(--success);
+    }
+
+    .status-warning {
+      color: var(--warning);
+    }
+
+    dialog {
+      width: min(560px, calc(100vw - 40px));
+      padding: 0;
+      border: 1px solid #3a4860;
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, .6);
+    }
+
+    dialog::backdrop {
+      background: rgba(3, 6, 10, .72);
+      backdrop-filter: blur(4px);
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 15px 17px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .dialog-title {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .dialog-body {
+      padding: 16px 17px;
+    }
+
+    .single-img-callout {
+      margin-bottom: 14px;
+      padding: 12px;
+      border: 1px solid rgba(78, 215, 232, .3);
+      border-radius: 10px;
+      background: var(--primary-soft);
+      color: #cceff3;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .single-img-callout strong {
+      color: var(--primary);
+      font-size: 14px;
+    }
+
+    .export-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin-bottom: 13px;
+    }
+
+    .export-option {
+      display: block;
+      padding: 11px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-2);
+      cursor: pointer;
+    }
+
+    .export-option:has(input:checked) {
+      border-color: rgba(78, 215, 232, .55);
+      background: var(--primary-soft);
+    }
+
+    .export-option input {
+      margin-right: 6px;
+      accent-color: var(--primary);
+    }
+
+    .export-option small {
+      display: block;
+      margin: 6px 0 0 22px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .export-summary {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 12px;
+      margin: 14px 0;
+      padding: 11px;
+      border: 1px solid var(--line-soft);
+      border-radius: 9px;
+      background: #0d121a;
+      font-size: 11px;
+    }
+
+    .export-summary span {
+      color: var(--muted);
+    }
+
+    .export-summary strong {
+      color: #dce7f7;
+      font-weight: 650;
+      text-align: right;
+    }
+
+    .validation-list {
+      display: grid;
+      gap: 6px;
+      margin-top: 10px;
+      font-size: 11px;
+    }
+
+    .validation-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      color: var(--muted);
+    }
+
+    .validation-item.ok::before {
+      content: "✓";
+      color: var(--success);
+    }
+
+    .validation-item.bad::before {
+      content: "!";
+      color: var(--danger);
+      font-weight: 800;
+    }
+
+    .dialog-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 17px;
+      border-top: 1px solid var(--line);
+      background: #0f141d;
+    }
+
+    .toast-stack {
+      position: fixed;
+      right: 18px;
+      bottom: 46px;
+      z-index: 100;
+      display: grid;
+      gap: 8px;
+      width: 330px;
+      pointer-events: none;
+    }
+
+    .toast {
+      padding: 11px 13px;
+      border: 1px solid #3a4860;
+      border-left: 3px solid var(--primary);
+      border-radius: 9px;
+      background: rgba(18, 24, 34, .96);
+      color: #dce7f7;
+      box-shadow: var(--shadow);
+      animation: toast-in .2s ease both;
+      line-height: 1.45;
+      font-size: 12px;
+    }
+
+    .toast.warning {
+      border-left-color: var(--warning);
+    }
+
+    .toast.danger {
+      border-left-color: var(--danger);
+    }
+
+    @keyframes toast-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @media (max-height: 760px) {
+      .app-shell {
+        grid-template-rows: 60px 1fr 28px;
+      }
+
+      .topbar {
+        padding: 0 12px;
+      }
+
+      .panel-header {
+        min-height: 46px;
+      }
+
+      .canvas-wrap {
+        width: min(62vh, 86%);
+      }
+
+      .property-grid {
+        max-height: 220px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark">DNF</div>
+        <div class="brand-text">
+          <h1 class="brand-title">
+            DNF 时装拼合
+            <span class="prototype-badge">UI 初稿</span>
+          </h1>
+          <div class="project-name">未命名拼合方案.dnfavatar · 有未保存修改</div>
+        </div>
+      </div>
+
+      <nav class="page-tabs" aria-label="一级工作区">
+        <button class="page-tab active" type="button" data-page="compose">拼合</button>
+        <button class="page-tab" type="button" data-page="dye">染色</button>
+        <button class="page-tab" type="button" data-page="wardrobe">时装橱窗</button>
+      </nav>
+
+      <div class="top-actions">
+        <button class="btn ghost" type="button" id="newProjectBtn">新建</button>
+        <button class="btn ghost" type="button" id="openProjectBtn">打开</button>
+        <button class="btn" type="button" data-import="npk">导入 NPK</button>
+        <button class="btn" type="button" data-import="img">导入 IMG</button>
+        <button class="btn" type="button" id="saveProjectBtn">保存</button>
+        <button class="btn primary" type="button" data-open-export>导出一个 IMG</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="page active" id="page-compose" data-page-panel="compose">
+        <div class="compose-grid">
+          <aside class="panel source-panel">
+            <div class="panel-header">
+              <h2 class="panel-title">
+                源资源库
+                <span class="count-badge" id="assetCount">0</span>
+              </h2>
+              <span class="subtle" id="sourceCount">0 个来源</span>
+            </div>
+
+            <div class="source-actions">
+              <button class="btn small" type="button" data-import="npk">＋ 导入 NPK</button>
+              <button class="btn small" type="button" data-import="img">＋ 导入 IMG</button>
+            </div>
+
+            <div>
+              <div class="search-row">
+                <input class="input" id="assetSearch" type="search" placeholder="搜索 IMG 名称或路径">
+                <select class="select" id="slotFilter" aria-label="按时装部位筛选">
+                  <option value="all">全部部位</option>
+                  <option>皮肤</option>
+                  <option>帽子</option>
+                  <option>头发</option>
+                  <option>脸部</option>
+                  <option>胸部</option>
+                  <option>上衣</option>
+                  <option>腰带</option>
+                  <option>裤子</option>
+                  <option>鞋子</option>
+                  <option>武器</option>
+                  <option>未分类</option>
+                </select>
+              </div>
+              <div class="filter-tabs" aria-label="资源来源筛选">
+                <button class="filter-chip active" type="button" data-source-filter="all">全部</button>
+                <button class="filter-chip" type="button" data-source-filter="NPK">NPK</button>
+                <button class="filter-chip" type="button" data-source-filter="IMG">独立 IMG</button>
+                <button class="filter-chip" type="button" data-source-filter="compatible">兼容画布</button>
+              </div>
+            </div>
+
+            <div class="asset-list" id="assetList" aria-label="IMG 资源列表"></div>
+
+            <div class="asset-detail" id="assetDetail"></div>
+          </aside>
+
+          <section class="panel preview-panel">
+            <div class="panel-header">
+              <div class="preview-header-left">
+                <h2 class="panel-title">拼合预览</h2>
+                <span class="compat-pill" id="compatPill">✓ 全部兼容</span>
+              </div>
+              <div class="preview-tools">
+                <select class="select" id="zoomSelect" aria-label="预览缩放" style="width: 105px">
+                  <option value="fit">适合窗口</option>
+                  <option value="100">100%</option>
+                  <option value="150">150%</option>
+                </select>
+                <button class="btn small ghost" type="button" id="toggleBoundsBtn">显示边界</button>
+              </div>
+            </div>
+
+            <div class="preview-stage" id="previewStage">
+              <div class="canvas-wrap" id="canvasWrap">
+                <canvas id="previewCanvas" width="800" height="800" aria-label="当前拼合帧预览"></canvas>
+                <div class="canvas-label" id="canvasLabel">500 × 500 · 帧 1</div>
+                <div class="canvas-empty" id="canvasEmpty">
+                  <div>
+                    <strong>还没有拼合图层</strong>
+                    从左侧选择 IMG，最终会合成为一个多帧 IMG。
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="preview-footer">
+              <div class="frame-controls">
+                <button class="icon-btn" type="button" id="prevFrameBtn" title="上一帧">‹</button>
+                <button class="icon-btn" type="button" id="playBtn" title="播放">▶</button>
+                <input id="frameSlider" type="range" min="0" max="179" value="0" aria-label="当前帧">
+                <div class="frame-readout" id="frameReadout">1 / 180</div>
+                <button class="icon-btn" type="button" id="nextFrameBtn" title="下一帧">›</button>
+              </div>
+              <div class="preview-summary">
+                <div class="summary-group">
+                  <span>画布 <b class="summary-value" id="summaryCanvas">500 × 500</b></span>
+                  <span>可见图层 <b class="summary-value" id="summaryLayers">3</b></span>
+                  <span>输出 IMG <b class="summary-value">1</b></span>
+                </div>
+                <span id="previewHint">队列上方更靠前，合成时最后绘制</span>
+              </div>
+            </div>
+          </section>
+
+          <aside class="panel queue-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">
+                  拼合队列
+                  <span class="count-badge" id="queueCount">0</span>
+                </h2>
+                <div class="queue-hint">上方更靠前，合成时最后绘制</div>
+              </div>
+              <button class="btn small ghost" type="button" id="clearQueueBtn">清空</button>
+            </div>
+
+            <div class="queue-list" id="queueList" aria-label="拼合图层队列"></div>
+
+            <div class="properties">
+              <div class="properties-head">
+                <div class="properties-title">选中图层属性</div>
+                <span class="subtle" id="selectedLayerType">未选择</span>
+              </div>
+              <div class="property-grid" id="propertyGrid"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-dye" data-page-panel="dye">
+        <div class="dye-grid">
+          <aside class="dye-left">
+            <div class="panel-header">
+              <h2 class="panel-title">染色目标</h2>
+              <span class="count-badge" id="dyeTargetCount">0</span>
+            </div>
+            <div class="segmented" aria-label="染色作用域">
+              <button class="segment active" type="button" data-dye-scope="全部">全部</button>
+              <button class="segment" type="button" data-dye-scope="部位">部位</button>
+              <button class="segment" type="button" data-dye-scope="IMG">IMG</button>
+            </div>
+            <div class="dye-target-list" id="dyeTargetList"></div>
+          </aside>
+
+          <section class="dye-preview">
+            <div class="comparison-header">
+              <span>原始拼合</span>
+              <span>染色结果</span>
+            </div>
+            <div class="comparison-stage">
+              <div class="compare-canvas">
+                <canvas id="dyeOriginalCanvas" width="700" height="700" aria-label="原始拼合预览"></canvas>
+              </div>
+              <div class="compare-canvas">
+                <canvas id="dyeResultCanvas" width="700" height="700" aria-label="染色结果预览"></canvas>
+              </div>
+            </div>
+            <div class="dye-frame">
+              <button class="icon-btn" type="button" data-dye-frame="-1">‹</button>
+              <input id="dyeFrameSlider" type="range" min="0" max="179" value="0" aria-label="染色预览帧">
+              <button class="icon-btn" type="button" data-dye-frame="1">›</button>
+            </div>
+          </section>
+
+          <aside class="dye-right">
+            <div class="panel-header">
+              <h2 class="panel-title">颜色与调色板</h2>
+              <span class="tag purple">Alpha 锁定</span>
+            </div>
+            <div></div>
+            <div class="dye-controls">
+              <section class="control-section">
+                <h3 class="control-title">目标颜色</h3>
+                <div class="color-row">
+                  <input id="dyeColor" type="color" value="#8b67e8" aria-label="目标染色颜色">
+                  <input class="input" id="dyeHex" value="#8B67E8" aria-label="颜色十六进制值">
+                </div>
+                <div class="swatches" id="swatches">
+                  <button class="swatch" type="button" style="--swatch:#55b9e8" data-color="#55b9e8" title="天蓝"></button>
+                  <button class="swatch active" type="button" style="--swatch:#8b67e8" data-color="#8b67e8" title="紫罗兰"></button>
+                  <button class="swatch" type="button" style="--swatch:#e86e92" data-color="#e86e92" title="玫红"></button>
+                  <button class="swatch" type="button" style="--swatch:#e8b455" data-color="#e8b455" title="金色"></button>
+                  <button class="swatch" type="button" style="--swatch:#6dcc96" data-color="#6dcc96" title="青绿"></button>
+                  <button class="swatch" type="button" style="--swatch:#d6dde8" data-color="#d6dde8" title="银白"></button>
+                </div>
+              </section>
+
+              <section class="control-section">
+                <h3 class="control-title">染色强度</h3>
+                <input id="dyeStrength" type="range" min="0" max="100" value="72">
+                <div class="preview-summary">
+                  <span>保留原始明暗</span>
+                  <span class="summary-value" id="dyeStrengthValue">72%</span>
+                </div>
+              </section>
+
+              <section class="control-section">
+                <h3 class="control-title">调色板</h3>
+                <select class="select" id="dyePalette">
+                  <option value="0">调色板 0 · 默认</option>
+                  <option value="1">调色板 1</option>
+                  <option value="2">调色板 2</option>
+                  <option value="3">调色板 3</option>
+                </select>
+              </section>
+
+              <section class="control-section">
+                <div class="support-box" id="dyeSupportBox">
+                  当前范围中有 3 个可染色 IMG。染色会在拼合前应用，并烘焙进最终的一个 IMG。
+                </div>
+              </section>
+
+              <button class="btn purple" type="button" id="applyDyeBtn" style="width:100%">应用到当前范围</button>
+              <button class="btn ghost" type="button" id="resetDyeBtn" style="width:100%; margin-top:8px">恢复原色</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="page" id="page-wardrobe" data-page-panel="wardrobe">
+        <div class="wardrobe-grid">
+          <aside class="wardrobe-sidebar">
+            <div class="panel-header">
+              <h2 class="panel-title">橱窗分组</h2>
+            </div>
+            <div class="group-list" id="wardrobeGroups">
+              <button class="group-item active" type="button" data-wardrobe-group="全部"><span>全部方案</span><span>3</span></button>
+              <button class="group-item" type="button" data-wardrobe-group="收藏"><span>收藏</span><span>1</span></button>
+              <button class="group-item" type="button" data-wardrobe-group="最近使用"><span>最近使用</span><span>2</span></button>
+              <button class="group-item" type="button" data-wardrobe-group="常用搭配"><span>常用搭配</span><span>2</span></button>
+              <button class="group-item" type="button" data-wardrobe-group="测试方案"><span>测试方案</span><span>1</span></button>
+            </div>
+            <div style="padding:10px; border-top:1px solid var(--line-soft)">
+              <button class="btn ghost" type="button" style="width:100%">＋ 新建分组</button>
+            </div>
+          </aside>
+
+          <section class="wardrobe-main">
+            <div class="wardrobe-toolbar">
+              <input class="input" id="wardrobeSearch" type="search" placeholder="搜索橱窗名称或备注">
+              <select class="select" id="wardrobeSort" style="width:130px">
+                <option>最近更新</option>
+                <option>名称</option>
+                <option>图层数量</option>
+              </select>
+              <button class="btn primary" type="button" id="saveWardrobeBtn">保存当前拼合</button>
+            </div>
+            <div class="wardrobe-cards" id="wardrobeCards"></div>
+          </section>
+
+          <aside class="wardrobe-detail">
+            <div class="panel-header">
+              <h2 class="panel-title">方案详情</h2>
+              <span class="tag cyan" id="wardrobeHealth">源可用</span>
+            </div>
+            <div class="detail-content" id="wardrobeDetail"></div>
+            <div class="detail-actions">
+              <button class="btn primary wide" type="button" id="restoreWardrobeBtn">恢复到当前项目</button>
+              <button class="btn ghost" type="button">另存为项目</button>
+              <button class="btn ghost" type="button">重新定位源</button>
+              <button class="btn danger wide" type="button" id="deleteWardrobeBtn">删除橱窗卡片</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <div class="status-left">
+        <span class="status-ready" id="statusState">● 就绪</span>
+        <span id="statusMessage">示例资源已加载；本原型不会读写真实文件</span>
+      </div>
+      <div class="status-right">
+        <span id="statusSources">来源 2</span>
+        <span id="statusQueue">队列 3</span>
+        <span id="statusMemory">预估像素内存 171.7 MB</span>
+        <span>设计原型 · 无实际导出</span>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="exportDialog">
+    <div class="dialog-head">
+      <h2 class="dialog-title">导出拼合结果</h2>
+      <button class="icon-btn" type="button" data-close-export aria-label="关闭">×</button>
+    </div>
+    <div class="dialog-body">
+      <div class="single-img-callout">
+        <strong>本次始终生成 1 个拼合 IMG</strong><br>
+        队列中的所有可见图层和染色会被扁平化。选择 NPK 时，包内也只有这一个 IMG 条目。
+      </div>
+
+      <div class="export-options">
+        <label class="export-option">
+          <input type="radio" name="exportTarget" value="img" checked>
+          独立 IMG
+          <small>输出一个多帧 `.img` 文件</small>
+        </label>
+        <label class="export-option">
+          <input type="radio" name="exportTarget" value="npk">
+          单 IMG NPK
+          <small>新 NPK 内严格只有一个 IMG</small>
+        </label>
+      </div>
+
+      <div class="field">
+        <label for="exportPath">输出文件</label>
+        <input class="input" id="exportPath" value="E:\Exports\avatar_composed.img">
+      </div>
+
+      <div class="field hidden" id="npkEntryField" style="margin-top:10px">
+        <label for="npkEntryPath">NPK 内 IMG 条目路径</label>
+        <input class="input" id="npkEntryPath" value="sprite/character/workbench/avatar/composed.img">
+      </div>
+
+      <div class="export-summary" id="exportSummary"></div>
+      <div class="validation-list" id="validationList"></div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn ghost" type="button" data-close-export>取消</button>
+      <button class="btn primary" type="button" id="confirmExportBtn">导出一个 IMG</button>
+    </div>
+  </dialog>
+
+  <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const slots = ["皮肤", "帽子", "头发", "脸部", "胸部", "上衣", "腰带", "裤子", "鞋子", "武器", "未分类"];
+
+      const assets = [
+        {
+          id: "skin",
+          name: "sm_body0000.img",
+          source: "sprite_character_swordman_equipment_avatar_skin.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/skin/sm_body0000.img",
+          slot: "皮肤",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver4",
+          palettes: 8,
+          kind: "基础",
+          masks: 0,
+          color: "#e3aa88",
+          imported: true
+        },
+        {
+          id: "coat",
+          name: "sm_coat5300a.img",
+          source: "sprite_character_swordman_equipment_avatar_coat.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/coat/sm_coat5300a.img",
+          slot: "上衣",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver6",
+          palettes: 12,
+          kind: "基础",
+          masks: 2,
+          color: "#4f97d3",
+          imported: true
+        },
+        {
+          id: "hair",
+          name: "sm_hair3300d.img",
+          source: "sprite_character_swordman_equipment_avatar_hair.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/hair/sm_hair3300d.img",
+          slot: "头发",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver4",
+          palettes: 8,
+          kind: "基础",
+          masks: 1,
+          color: "#c98542",
+          imported: true
+        },
+        {
+          id: "pants",
+          name: "sm_pants4100b.img",
+          source: "sprite_character_swordman_equipment_avatar_pants.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/pants/sm_pants4100b.img",
+          slot: "裤子",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver4",
+          palettes: 8,
+          kind: "基础",
+          masks: 0,
+          color: "#657ba8",
+          imported: true
+        },
+        {
+          id: "cap",
+          name: "sm_cap4200a.img",
+          source: "sprite_character_swordman_equipment_avatar_cap.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/cap/sm_cap4200a.img",
+          slot: "帽子",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver6",
+          palettes: 10,
+          kind: "基础",
+          masks: 1,
+          color: "#d95778",
+          imported: true
+        },
+        {
+          id: "weapon",
+          name: "custom_lightsaber.img",
+          source: "E:\\AvatarAssets\\custom_lightsaber.img",
+          sourceType: "IMG",
+          path: "E:\\AvatarAssets\\custom_lightsaber.img",
+          slot: "武器",
+          frames: 120,
+          canvas: [500, 500],
+          version: "Ver2",
+          palettes: 1,
+          kind: "基础",
+          masks: 0,
+          color: "#bdeff2",
+          imported: true
+        },
+        {
+          id: "legacy",
+          name: "legacy_coat_480.img",
+          source: "E:\\AvatarAssets\\legacy_coat_480.img",
+          sourceType: "IMG",
+          path: "E:\\AvatarAssets\\legacy_coat_480.img",
+          slot: "上衣",
+          frames: 90,
+          canvas: [480, 480],
+          version: "Ver2",
+          palettes: 1,
+          kind: "基础",
+          masks: 0,
+          color: "#8d6ab7",
+          imported: true
+        },
+        {
+          id: "face-extra",
+          name: "sm_face6100c.img",
+          source: "sprite_character_swordman_equipment_avatar_face.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/face/sm_face6100c.img",
+          slot: "脸部",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver4",
+          palettes: 6,
+          kind: "基础",
+          masks: 0,
+          color: "#79d2e2",
+          imported: false
+        },
+        {
+          id: "belt-extra",
+          name: "sm_belt2200a.img",
+          source: "sprite_character_swordman_equipment_avatar_belt.NPK",
+          sourceType: "NPK",
+          path: "sprite/character/swordman/equipment/avatar/belt/sm_belt2200a.img",
+          slot: "腰带",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver6",
+          palettes: 9,
+          kind: "基础",
+          masks: 1,
+          color: "#d7b44e",
+          imported: false
+        },
+        {
+          id: "shoes-extra",
+          name: "custom_shoes.img",
+          source: "E:\\AvatarAssets\\custom_shoes.img",
+          sourceType: "IMG",
+          path: "E:\\AvatarAssets\\custom_shoes.img",
+          slot: "鞋子",
+          frames: 180,
+          canvas: [500, 500],
+          version: "Ver2",
+          palettes: 1,
+          kind: "基础",
+          masks: 0,
+          color: "#3b485d",
+          imported: false
+        }
+      ];
+
+      let queue = [
+        makeQueueItem("hair", "q-hair"),
+        makeQueueItem("coat", "q-coat"),
+        makeQueueItem("skin", "q-skin")
+      ];
+
+      let projectCanvas = [500, 500];
+      let selectedAssetId = "coat";
+      let selectedQueueId = "q-coat";
+      let sourceFilter = "all";
+      let currentFrame = 0;
+      let showBounds = false;
+      let playTimer = null;
+      let dyeScope = "全部";
+      let selectedDyeInstance = "q-coat";
+      let dyeColor = "#8b67e8";
+      let dyeStrength = 72;
+      let appliedDyes = new Map();
+      let draggedQueueId = null;
+
+      let wardrobes = [
+        {
+          id: "wardrobe-blue",
+          name: "蔚蓝剑士",
+          group: "常用搭配",
+          favorite: true,
+          health: "可用",
+          layers: 5,
+          dyed: 2,
+          frames: 180,
+          updated: "今天 14:32",
+          color: "#4e9fd7",
+          note: "蓝色上衣、棕色头发，适合常用动作预览。",
+          snapshot: ["hair", "cap", "coat", "pants", "skin"]
+        },
+        {
+          id: "wardrobe-red",
+          name: "赤红旅行装",
+          group: "常用搭配",
+          favorite: false,
+          health: "可用",
+          layers: 4,
+          dyed: 1,
+          frames: 180,
+          updated: "昨天 21:08",
+          color: "#d65a70",
+          note: "轻量四图层方案，输出为单 IMG。",
+          snapshot: ["cap", "coat", "pants", "skin"]
+        },
+        {
+          id: "wardrobe-test",
+          name: "旧画布兼容测试",
+          group: "测试方案",
+          favorite: false,
+          health: "已变化",
+          layers: 3,
+          dyed: 0,
+          frames: 90,
+          updated: "7 月 12 日",
+          color: "#8d6ab7",
+          note: "包含 480×480 旧资源，用于测试阻断提示。",
+          snapshot: ["legacy", "hair", "skin"]
+        }
+      ];
+
+      let selectedWardrobeId = "wardrobe-blue";
+      let wardrobeGroup = "全部";
+
+      const $ = (selector, scope = document) => scope.querySelector(selector);
+      const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+
+      function makeId(prefix = "id") {
+        return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      }
+
+      function makeQueueItem(assetId, instanceId = makeId("queue"), extras = {}) {
+        const asset = getAsset(assetId);
+        return {
+          instanceId,
+          assetId,
+          visible: true,
+          locked: false,
+          slot: asset ? asset.slot : "未分类",
+          offsetX: 0,
+          offsetY: 0,
+          palette: 0,
+          framePolicy: "超出后透明",
+          groupId: null,
+          groupLabel: null,
+          ...extras
+        };
+      }
+
+      function getAsset(assetId) {
+        return assets.find(asset => asset.id === assetId);
+      }
+
+      function importedAssets() {
+        return assets.filter(asset => asset.imported);
+      }
+
+      function uniqueSourceCount() {
+        return new Set(importedAssets().map(asset => asset.source)).size;
+      }
+
+      function isCompatible(asset) {
+        if (!asset || !projectCanvas) return true;
+        return asset.canvas[0] === projectCanvas[0] && asset.canvas[1] === projectCanvas[1];
+      }
+
+      function ensureMaskAsset(base, number) {
+        const id = `${base.id}-mask${number}`;
+        let asset = getAsset(id);
+        if (asset) return asset;
+
+        asset = {
+          ...base,
+          id,
+          name: base.name.replace(/\.img$/i, `_mask${number}.img`),
+          path: base.path.replace(/\.img$/i, `_mask${number}.img`),
+          kind: `遮罩 ${number}`,
+          masks: 0,
+          palettes: Math.max(1, Math.min(base.palettes, 4)),
+          color: number % 2 ? "#9b73e6" : "#52cbd8",
+          generatedMask: true,
+          imported: true
+        };
+        assets.push(asset);
+        return asset;
+      }
+
+      function addAssetToQueue(assetId, options = {}) {
+        const asset = getAsset(assetId);
+        if (!asset) return;
+
+        if (!projectCanvas || queue.length === 0) {
+          projectCanvas = [...asset.canvas];
+        }
+
+        if (!options.allowDuplicate) {
+          const existing = queue.find(item => item.assetId === assetId);
+          if (existing) {
+            selectedQueueId = existing.instanceId;
+            renderQueue();
+            renderProperties();
+            toast("该 IMG 已在拼合队列中，已为你定位。");
+            return;
+          }
+        }
+
+        const item = makeQueueItem(assetId, undefined, options);
+        queue.unshift(item);
+        selectedQueueId = item.instanceId;
+        renderAll();
+        toast(`${asset.name} 已加入队列最上方（最前层）。`);
+      }
+
+      function addFamilyToQueue(assetId) {
+        const base = getAsset(assetId);
+        if (!base || !base.masks) {
+          addAssetToQueue(assetId);
+          return;
+        }
+
+        const already = queue.some(item => item.assetId === assetId);
+        if (already) {
+          toast("基础 IMG 已在队列中；请先移除后再以资源组方式加入。", "warning");
+          return;
+        }
+
+        if (!projectCanvas || queue.length === 0) {
+          projectCanvas = [...base.canvas];
+        }
+
+        const groupId = `group-${Date.now()}`;
+        const groupLabel = `${base.slot} · ${base.name.replace(/\.img$/i, "")}`;
+        const items = [];
+
+        for (let number = base.masks; number >= 1; number -= 1) {
+          const mask = ensureMaskAsset(base, number);
+          items.push(makeQueueItem(mask.id, undefined, {
+            groupId,
+            groupLabel,
+            slot: base.slot
+          }));
+        }
+
+        items.push(makeQueueItem(base.id, undefined, {
+          groupId,
+          groupLabel,
+          slot: base.slot
+        }));
+
+        queue = [...items, ...queue];
+        selectedQueueId = items[items.length - 1].instanceId;
+        renderAll();
+        toast(`已将 ${base.name} 与 ${base.masks} 个遮罩作为一组加入队列。`);
+      }
+
+      function removeQueueItem(instanceId) {
+        const index = queue.findIndex(item => item.instanceId === instanceId);
+        if (index < 0) return;
+        const removed = queue[index];
+        queue.splice(index, 1);
+        appliedDyes.delete(instanceId);
+        if (selectedQueueId === instanceId) {
+          selectedQueueId = queue[Math.min(index, queue.length - 1)]?.instanceId || null;
+        }
+        if (selectedDyeInstance === instanceId) {
+          selectedDyeInstance = queue[0]?.instanceId || null;
+        }
+        if (queue.length === 0) projectCanvas = null;
+        renderAll();
+        toast(`${getAsset(removed.assetId)?.name || "图层"} 已从队列移除。`);
+      }
+
+      function moveQueueItem(instanceId, direction) {
+        const index = queue.findIndex(item => item.instanceId === instanceId);
+        if (index < 0) return;
+        const target = direction === "up" ? index - 1 : index + 1;
+        if (target < 0 || target >= queue.length) return;
+        [queue[index], queue[target]] = [queue[target], queue[index]];
+        selectedQueueId = instanceId;
+        renderAll();
+      }
+
+      function renderAssets() {
+        const query = $("#assetSearch").value.trim().toLowerCase();
+        const slot = $("#slotFilter").value;
+        const visible = importedAssets().filter(asset => {
+          const queryMatch = !query || `${asset.name} ${asset.path} ${asset.source}`.toLowerCase().includes(query);
+          const slotMatch = slot === "all" || asset.slot === slot;
+          const sourceMatch =
+            sourceFilter === "all" ||
+            sourceFilter === asset.sourceType ||
+            (sourceFilter === "compatible" && isCompatible(asset));
+          return queryMatch && slotMatch && sourceMatch;
+        });
+
+        $("#assetCount").textContent = visible.length;
+        $("#sourceCount").textContent = `${uniqueSourceCount()} 个来源`;
+
+        if (!visible.length) {
+          $("#assetList").innerHTML = `
+            <div class="queue-empty">
+              <div><strong>没有匹配的 IMG</strong>调整关键词、来源或部位筛选。</div>
+            </div>`;
+          return;
+        }
+
+        $("#assetList").innerHTML = visible.map(asset => {
+          const compatible = isCompatible(asset);
+          return `
+            <article class="asset-card ${asset.id === selectedAssetId ? "selected" : ""} ${compatible ? "" : "incompatible"}"
+                     data-asset-id="${escapeHtml(asset.id)}">
+              <div class="asset-thumb ${thumbClass(asset)}">${asset.sourceType}</div>
+              <div class="asset-main">
+                <div class="asset-name" title="${escapeHtml(asset.name)}">${escapeHtml(asset.name)}</div>
+                <div class="asset-meta">
+                  <span>${asset.frames} 帧</span>
+                  <span>·</span>
+                  <span>${asset.canvas[0]}×${asset.canvas[1]}</span>
+                  <span>·</span>
+                  <span>${asset.version}</span>
+                </div>
+                <div class="asset-tags">
+                  <span class="tag cyan">${escapeHtml(asset.slot)}</span>
+                  <span class="tag ${asset.kind.includes("遮罩") ? "purple" : ""}">${escapeHtml(asset.kind)}</span>
+                  ${asset.masks ? `<span class="tag purple">${asset.masks} 个遮罩</span>` : ""}
+                  ${compatible ? "" : `<span class="tag danger">画布不兼容</span>`}
+                </div>
+              </div>
+            </article>`;
+        }).join("");
+      }
+
+      function renderAssetDetail() {
+        const asset = getAsset(selectedAssetId);
+        if (!asset || !asset.imported) {
+          $("#assetDetail").innerHTML = `
+            <div class="asset-detail-inner subtle">选择一个 IMG 查看详细信息。</div>`;
+          return;
+        }
+
+        const compatible = isCompatible(asset);
+        $("#assetDetail").innerHTML = `
+          <div class="asset-detail-inner">
+            <div class="detail-title-row">
+              <div class="detail-title" title="${escapeHtml(asset.name)}">${escapeHtml(asset.name)}</div>
+              <span class="tag ${compatible ? "cyan" : "danger"}">${compatible ? "可加入" : "将阻断导出"}</span>
+            </div>
+            <div class="detail-path">${escapeHtml(asset.path)}</div>
+            <div class="detail-buttons">
+              <button class="btn small primary ${asset.masks ? "" : "wide"}" type="button" data-add-asset="${escapeHtml(asset.id)}">
+                加入基础 IMG
+              </button>
+              ${asset.masks ? `
+                <button class="btn small" type="button" data-add-family="${escapeHtml(asset.id)}">
+                  基础 + ${asset.masks} 遮罩
+                </button>` : ""}
+            </div>
+          </div>`;
+      }
+
+      function renderQueue() {
+        $("#queueCount").textContent = queue.length;
+        if (!queue.length) {
+          $("#queueList").innerHTML = `
+            <div class="queue-empty">
+              <div>
+                <strong>还没有拼合图层</strong>
+                从左侧选择 IMG。最终输出会扁平化为一个 IMG。
+              </div>
+            </div>`;
+          return;
+        }
+
+        $("#queueList").innerHTML = queue.map((item, index) => {
+          const asset = getAsset(item.assetId);
+          const compatible = isCompatible(asset);
+          const dye = appliedDyes.get(item.instanceId);
+          return `
+            <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "queue-hidden"} ${compatible ? "" : "blocked"}"
+                     draggable="true"
+                     data-queue-id="${escapeHtml(item.instanceId)}">
+              ${item.groupId ? `<span class="group-line" title="${escapeHtml(item.groupLabel || "资源组")}"></span>` : ""}
+              <div class="drag-handle" title="拖动排序">⠿</div>
+              <div class="queue-main">
+                <div class="queue-name-row">
+                  <span class="queue-name">${escapeHtml(asset?.name || "资源缺失")}</span>
+                  ${item.groupId ? `<span class="tag purple">组</span>` : ""}
+                  ${item.locked ? `<span class="tag">锁定</span>` : ""}
+                  ${dye ? `<span class="tag purple">已染色</span>` : ""}
+                  ${compatible ? "" : `<span class="tag danger">阻断</span>`}
+                </div>
+                <div class="queue-meta">
+                  ${escapeHtml(item.slot)} · ${asset?.frames || 0} 帧 · ${asset?.canvas.join("×") || "未知"} · 调色板 ${item.palette}
+                </div>
+              </div>
+              <div class="queue-tools">
+                <button class="icon-btn" type="button" data-queue-action="toggle" title="${item.visible ? "隐藏" : "显示"}">${item.visible ? "◉" : "○"}</button>
+                <button class="icon-btn" type="button" data-queue-action="lock" title="${item.locked ? "解锁" : "锁定"}">${item.locked ? "◆" : "◇"}</button>
+                <button class="icon-btn" type="button" data-queue-action="up" title="向前一层" ${index === 0 ? "disabled" : ""}>↑</button>
+                <button class="icon-btn" type="button" data-queue-action="down" title="向后一层" ${index === queue.length - 1 ? "disabled" : ""}>↓</button>
+              </div>
+            </article>`;
+        }).join("");
+      }
+
+      function renderProperties() {
+        const item = queue.find(entry => entry.instanceId === selectedQueueId);
+        const asset = item ? getAsset(item.assetId) : null;
+        $("#selectedLayerType").textContent = asset ? asset.kind : "未选择";
+
+        if (!item || !asset) {
+          $("#propertyGrid").innerHTML = `<div class="property-empty">选择一个队列图层以编辑属性。</div>`;
+          return;
+        }
+
+        const paletteOptions = Array.from({ length: Math.max(1, asset.palettes) }, (_, index) => `
+          <option value="${index}" ${item.palette === index ? "selected" : ""}>调色板 ${index}${index === 0 ? " · 默认" : ""}</option>
+        `).join("");
+
+        $("#propertyGrid").innerHTML = `
+          <div class="field full">
+            <label>资源</label>
+            <input class="input" value="${escapeHtml(asset.name)}" readonly>
+          </div>
+          <div class="field">
+            <label for="propSlot">时装部位</label>
+            <select class="select" id="propSlot">
+              ${slots.map(slot => `<option ${item.slot === slot ? "selected" : ""}>${slot}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label for="propPalette">调色板</label>
+            <select class="select" id="propPalette">${paletteOptions}</select>
+          </div>
+          <div class="field">
+            <label for="propOffsetX">X 修正</label>
+            <input class="number-input" id="propOffsetX" type="number" value="${item.offsetX}" step="1">
+          </div>
+          <div class="field">
+            <label for="propOffsetY">Y 修正</label>
+            <input class="number-input" id="propOffsetY" type="number" value="${item.offsetY}" step="1">
+          </div>
+          <div class="field full">
+            <label for="propFramePolicy">帧不足策略</label>
+            <select class="select" id="propFramePolicy">
+              <option ${item.framePolicy === "超出后透明" ? "selected" : ""}>超出后透明</option>
+              <option ${item.framePolicy === "保持最后一帧" ? "selected" : ""}>保持最后一帧（高级）</option>
+              <option ${item.framePolicy === "循环" ? "selected" : ""}>循环（高级）</option>
+            </select>
+          </div>
+          <div class="property-actions">
+            <button class="btn small purple" type="button" id="jumpToDyeBtn">进入染色</button>
+            <button class="btn small danger" type="button" id="removeSelectedBtn">从队列移除</button>
+          </div>`;
+      }
+
+      function renderDyeTargets() {
+        const visibleItems = queue.filter(item => item.visible);
+        $("#dyeTargetCount").textContent = visibleItems.length;
+
+        if (!visibleItems.length) {
+          $("#dyeTargetList").innerHTML = `<div class="queue-empty">当前没有可见图层。</div>`;
+          return;
+        }
+
+        $("#dyeTargetList").innerHTML = visibleItems.map(item => {
+          const asset = getAsset(item.assetId);
+          const supported = asset && ["Ver2", "Ver4", "Ver6"].includes(asset.version);
+          return `
+            <button class="dye-target ${selectedDyeInstance === item.instanceId ? "active" : ""}" type="button" data-dye-target="${escapeHtml(item.instanceId)}">
+              <span>
+                ${escapeHtml(asset?.name || "资源缺失")}<br>
+                <small>${escapeHtml(item.slot)} · ${asset?.version || "未知"}</small>
+              </span>
+              <span class="tag ${supported ? "purple" : "warning"}">${supported ? "可染色" : "只读"}</span>
+            </button>`;
+        }).join("");
+
+        const affected = getDyeAffectedItems().length;
+        $("#dyeSupportBox").textContent =
+          `当前范围中有 ${affected} 个可染色 IMG。染色会在拼合前应用，并烘焙进最终的一个 IMG。`;
+      }
+
+      function renderWardrobes() {
+        const query = $("#wardrobeSearch").value.trim().toLowerCase();
+        const visible = wardrobes.filter(card => {
+          const groupMatch =
+            wardrobeGroup === "全部" ||
+            (wardrobeGroup === "收藏" && card.favorite) ||
+            (wardrobeGroup === "最近使用" && ["今天", "昨天"].some(prefix => card.updated.startsWith(prefix))) ||
+            card.group === wardrobeGroup;
+          const queryMatch = !query || `${card.name} ${card.note} ${card.group}`.toLowerCase().includes(query);
+          return groupMatch && queryMatch;
+        });
+
+        $("#wardrobeCards").innerHTML = visible.length ? visible.map(card => `
+          <article class="wardrobe-card ${card.id === selectedWardrobeId ? "selected" : ""}"
+                   data-wardrobe-id="${escapeHtml(card.id)}">
+            <div class="wardrobe-thumb" style="--card-color:${card.color}">
+              <span class="health-dot ${card.health === "可用" ? "" : "changed"}" title="源${card.health}"></span>
+            </div>
+            <div class="wardrobe-card-body">
+              <div class="wardrobe-card-title">
+                <span>${escapeHtml(card.name)}</span>
+                <span>${card.favorite ? "★" : "☆"}</span>
+              </div>
+              <div class="wardrobe-card-meta">
+                ${card.layers} 图层 · ${card.frames} 帧 · 已染色 ${card.dyed}<br>
+                ${escapeHtml(card.group)} · ${escapeHtml(card.updated)}
+              </div>
+            </div>
+          </article>`).join("") : `
+            <div class="queue-empty" style="grid-column:1/-1">
+              <div><strong>没有匹配的橱窗方案</strong>尝试其他分组或关键词。</div>
+            </div>`;
+
+        renderWardrobeDetail();
+      }
+
+      function renderWardrobeDetail() {
+        const card = wardrobes.find(entry => entry.id === selectedWardrobeId);
+        if (!card) {
+          $("#wardrobeDetail").innerHTML = `<div class="property-empty">选择一张橱窗卡片。</div>`;
+          $("#wardrobeHealth").textContent = "未选择";
+          return;
+        }
+
+        $("#wardrobeHealth").textContent = `源${card.health}`;
+        $("#wardrobeHealth").className = `tag ${card.health === "可用" ? "cyan" : "warning"}`;
+        $("#wardrobeDetail").innerHTML = `
+          <div class="detail-preview" style="color:${card.color}"></div>
+          <div class="info-list">
+            <div class="info-row"><span>名称</span><strong>${escapeHtml(card.name)}</strong></div>
+            <div class="info-row"><span>分组</span><strong>${escapeHtml(card.group)}</strong></div>
+            <div class="info-row"><span>图层</span><strong>${card.layers} 个队列项</strong></div>
+            <div class="info-row"><span>输出</span><strong>1 个多帧 IMG</strong></div>
+            <div class="info-row"><span>帧数</span><strong>${card.frames}</strong></div>
+            <div class="info-row"><span>染色</span><strong>${card.dyed} 个目标</strong></div>
+            <div class="info-row"><span>源状态</span><strong>${escapeHtml(card.health)}</strong></div>
+            <div class="info-row"><span>更新时间</span><strong>${escapeHtml(card.updated)}</strong></div>
+            <div class="field full" style="margin-top:4px">
+              <label>备注</label>
+              <div class="support-box">${escapeHtml(card.note)}</div>
+            </div>
+          </div>`;
+      }
+
+      function renderPreview() {
+        const stats = getQueueStats();
+        const maxFrame = Math.max(0, stats.frames - 1);
+        currentFrame = Math.min(currentFrame, maxFrame);
+
+        $("#frameSlider").max = maxFrame;
+        $("#frameSlider").value = currentFrame;
+        $("#dyeFrameSlider").max = maxFrame;
+        $("#dyeFrameSlider").value = currentFrame;
+        $("#frameReadout").textContent = stats.frames ? `${currentFrame + 1} / ${stats.frames}` : "0 / 0";
+        $("#canvasLabel").textContent = `${stats.canvasText} · 帧 ${stats.frames ? currentFrame + 1 : 0}`;
+        $("#summaryCanvas").textContent = stats.canvasText;
+        $("#summaryLayers").textContent = stats.visible;
+        $("#canvasEmpty").classList.toggle("show", stats.visible === 0);
+
+        const pill = $("#compatPill");
+        if (stats.blocked > 0) {
+          pill.className = "compat-pill danger";
+          pill.textContent = `! ${stats.blocked} 个阻断项`;
+        } else if (stats.warnings > 0) {
+          pill.className = "compat-pill warning";
+          pill.textContent = `! ${stats.warnings} 个帧警告`;
+        } else {
+          pill.className = "compat-pill";
+          pill.textContent = "✓ 全部兼容";
+        }
+
+        drawComposite($("#previewCanvas"), { frame: currentFrame, dyeMode: "applied", showBounds });
+        drawDyePreviews();
+      }
+
+      function getQueueStats() {
+        const visible = queue.filter(item => item.visible);
+        const frames = visible.length ? Math.max(...visible.map(item => getAsset(item.assetId)?.frames || 0)) : 0;
+        const blocked = visible.filter(item => !isCompatible(getAsset(item.assetId))).length;
+        const warnings = visible.filter(item => {
+          const asset = getAsset(item.assetId);
+          return asset && asset.frames < frames;
+        }).length;
+        return {
+          visible: visible.length,
+          frames,
+          blocked,
+          warnings,
+          canvasText: projectCanvas ? projectCanvas.join(" × ") : "未确定"
+        };
+      }
+
+      function drawComposite(canvas, options = {}) {
+        const ctx = canvas.getContext("2d");
+        const width = canvas.width;
+        const height = canvas.height;
+        ctx.clearRect(0, 0, width, height);
+
+        if (!queue.some(item => item.visible)) return;
+
+        const logical = projectCanvas || [500, 500];
+        const padding = width * .06;
+        const scale = Math.min((width - padding * 2) / logical[0], (height - padding * 2) / logical[1]);
+        const originX = (width - logical[0] * scale) / 2;
+        const originY = (height - logical[1] * scale) / 2;
+
+        ctx.save();
+        ctx.translate(originX, originY);
+        ctx.scale(scale, scale);
+
+        [...queue].reverse().forEach(item => {
+          if (!item.visible) return;
+          const asset = getAsset(item.assetId);
+          if (!asset) return;
+
+          const frame = resolveItemFrame(asset, item, options.frame ?? 0);
+          if (frame === null) return;
+
+          let tint = null;
+          if (options.dyeMode === "preview" && isDyeAffected(item)) {
+            tint = { color: dyeColor, strength: dyeStrength / 100 };
+          } else if (options.dyeMode === "applied") {
+            tint = appliedDyes.get(item.instanceId) || null;
+          }
+
+          drawAsset(ctx, asset, item, frame, tint);
+        });
+
+        if (options.showBounds) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(78, 215, 232, .75)";
+          ctx.lineWidth = 1 / scale;
+          ctx.setLineDash([5 / scale, 4 / scale]);
+          ctx.strokeRect(.5 / scale, .5 / scale, logical[0] - 1 / scale, logical[1] - 1 / scale);
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      function resolveItemFrame(asset, item, frame) {
+        if (frame < asset.frames) return frame;
+        if (item.framePolicy.startsWith("保持最后")) return Math.max(0, asset.frames - 1);
+        if (item.framePolicy.startsWith("循环")) return asset.frames ? frame % asset.frames : null;
+        return null;
+      }
+
+      function drawAsset(ctx, asset, item, frame, tint) {
+        const sway = Math.sin(frame / 7) * 2;
+        const breathe = Math.sin(frame / 11) * 1.8;
+        const x = item.offsetX + sway;
+        const y = item.offsetY + breathe;
+        const color = tint ? mixColor(asset.color, tint.color, tint.strength) : asset.color;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+
+        if (asset.kind.includes("遮罩")) {
+          ctx.globalAlpha = .52;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 5;
+          const maskIndex = Number(asset.kind.match(/\d+/)?.[0] || 1);
+          ctx.beginPath();
+          ctx.arc(250, 242, 70 + maskIndex * 7, Math.PI * .05, Math.PI * .95);
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+
+        switch (item.slot) {
+          case "皮肤":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(250, 153, 52, 0, Math.PI * 2);
+            ctx.fill();
+            roundRect(ctx, 231, 193, 38, 38, 10);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(177, 304, 16, 0, Math.PI * 2);
+            ctx.arc(323, 304, 16, 0, Math.PI * 2);
+            ctx.fill();
+            break;
+
+          case "头发":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(250, 138, 59, Math.PI, Math.PI * 2);
+            ctx.lineTo(304, 178);
+            ctx.quadraticCurveTo(281, 164, 270, 195);
+            ctx.lineTo(252, 166);
+            ctx.lineTo(232, 198);
+            ctx.quadraticCurveTo(221, 165, 195, 180);
+            ctx.closePath();
+            ctx.fill();
+            break;
+
+          case "帽子":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.ellipse(250, 118, 72, 17, -.05, 0, Math.PI * 2);
+            ctx.fill();
+            roundRect(ctx, 211, 74, 78, 50, 16);
+            ctx.fill();
+            break;
+
+          case "脸部":
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(214, 150);
+            ctx.lineTo(238, 145);
+            ctx.moveTo(262, 145);
+            ctx.lineTo(286, 150);
+            ctx.stroke();
+            break;
+
+          case "上衣":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(205, 208);
+            ctx.quadraticCurveTo(250, 184, 295, 208);
+            ctx.lineTo(330, 318);
+            ctx.quadraticCurveTo(250, 344, 170, 318);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = lighten(color, .25);
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(250, 205);
+            ctx.lineTo(250, 320);
+            ctx.stroke();
+            break;
+
+          case "胸部":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(188, 205);
+            ctx.lineTo(312, 205);
+            ctx.lineTo(290, 245);
+            ctx.lineTo(210, 245);
+            ctx.closePath();
+            ctx.fill();
+            break;
+
+          case "腰带":
+            ctx.fillStyle = color;
+            roundRect(ctx, 188, 302, 124, 20, 7);
+            ctx.fill();
+            ctx.fillStyle = lighten(color, .35);
+            roundRect(ctx, 239, 300, 22, 24, 5);
+            ctx.fill();
+            break;
+
+          case "裤子":
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(198, 304);
+            ctx.lineTo(247, 304);
+            ctx.lineTo(238, 432);
+            ctx.lineTo(194, 432);
+            ctx.closePath();
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(253, 304);
+            ctx.lineTo(302, 304);
+            ctx.lineTo(306, 432);
+            ctx.lineTo(262, 432);
+            ctx.closePath();
+            ctx.fill();
+            break;
+
+          case "鞋子":
+            ctx.fillStyle = color;
+            roundRect(ctx, 180, 416, 70, 35, 12);
+            ctx.fill();
+            roundRect(ctx, 250, 416, 70, 35, 12);
+            ctx.fill();
+            break;
+
+          case "武器":
+            ctx.save();
+            ctx.translate(326, 262);
+            ctx.rotate(-.58 + Math.sin(frame / 13) * .015);
+            ctx.strokeStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 16;
+            ctx.lineWidth = 11;
+            ctx.beginPath();
+            ctx.moveTo(0, 8);
+            ctx.lineTo(0, -150);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = "#667586";
+            ctx.lineWidth = 18;
+            ctx.beginPath();
+            ctx.moveTo(0, 25);
+            ctx.lineTo(0, -2);
+            ctx.stroke();
+            ctx.restore();
+            break;
+
+          default:
+            ctx.fillStyle = color;
+            roundRect(ctx, 202, 220, 96, 90, 18);
+            ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      function roundRect(ctx, x, y, width, height, radius) {
+        const r = Math.min(radius, width / 2, height / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + width, y, x + width, y + height, r);
+        ctx.arcTo(x + width, y + height, x, y + height, r);
+        ctx.arcTo(x, y + height, x, y, r);
+        ctx.arcTo(x, y, x + width, y, r);
+        ctx.closePath();
+      }
+
+      function mixColor(a, b, amount) {
+        const ca = hexToRgb(a);
+        const cb = hexToRgb(b);
+        const mix = channel => Math.round(ca[channel] + (cb[channel] - ca[channel]) * amount);
+        return rgbToHex(mix("r"), mix("g"), mix("b"));
+      }
+
+      function lighten(color, amount) {
+        return mixColor(color, "#ffffff", amount);
+      }
+
+      function hexToRgb(hex) {
+        const value = hex.replace("#", "");
+        const full = value.length === 3 ? value.split("").map(char => char + char).join("") : value;
+        const number = Number.parseInt(full, 16);
+        return {
+          r: (number >> 16) & 255,
+          g: (number >> 8) & 255,
+          b: number & 255
+        };
+      }
+
+      function rgbToHex(r, g, b) {
+        return `#${[r, g, b].map(value => value.toString(16).padStart(2, "0")).join("")}`;
+      }
+
+      function drawDyePreviews() {
+        drawComposite($("#dyeOriginalCanvas"), { frame: currentFrame, dyeMode: "none" });
+        drawComposite($("#dyeResultCanvas"), { frame: currentFrame, dyeMode: "preview" });
+      }
+
+      function getDyeAffectedItems() {
+        return queue.filter(item => {
+          if (!item.visible) return false;
+          const asset = getAsset(item.assetId);
+          if (!asset || !["Ver2", "Ver4", "Ver6"].includes(asset.version)) return false;
+          if (dyeScope === "全部") return true;
+          if (dyeScope === "IMG") return item.instanceId === selectedDyeInstance;
+          const selected = queue.find(entry => entry.instanceId === selectedDyeInstance);
+          return selected ? item.slot === selected.slot : false;
+        });
+      }
+
+      function isDyeAffected(item) {
+        return getDyeAffectedItems().some(entry => entry.instanceId === item.instanceId);
+      }
+
+      function updateStatus() {
+        const stats = getQueueStats();
+        const megapixels = stats.frames * (projectCanvas?.[0] || 0) * (projectCanvas?.[1] || 0) * 4 / 1024 / 1024;
+        $("#statusSources").textContent = `来源 ${uniqueSourceCount()}`;
+        $("#statusQueue").textContent = `队列 ${queue.length}`;
+        $("#statusMemory").textContent = `预估像素内存 ${megapixels.toFixed(1)} MB`;
+        $("#statusState").className = stats.blocked ? "status-warning" : "status-ready";
+        $("#statusState").textContent = stats.blocked ? "● 存在阻断项" : "● 就绪";
+        $("#statusMessage").textContent = stats.blocked
+          ? "队列中有画布不兼容资源，导出将被阻止"
+          : "示例资源已加载；本原型不会读写真实文件";
+      }
+
+      function updateExportDialog() {
+        const target = $('input[name="exportTarget"]:checked').value;
+        const stats = getQueueStats();
+        const entryValid = target === "img" || /^[^:\\]*\.img$/i.test($("#npkEntryPath").value) && !$("#npkEntryPath").value.includes("..");
+        const queueValid = stats.visible > 0;
+        const canvasValid = stats.blocked === 0;
+        const canExport = queueValid && canvasValid && entryValid;
+
+        $("#npkEntryField").classList.toggle("hidden", target !== "npk");
+        $("#exportPath").value = target === "img"
+          ? $("#exportPath").value.replace(/\.npk$/i, ".img")
+          : $("#exportPath").value.replace(/\.img$/i, ".npk");
+
+        $("#exportSummary").innerHTML = `
+          <span>输出类型</span><strong>${target === "img" ? "独立 IMG" : "单 IMG NPK"}</strong>
+          <span>IMG 数量</span><strong>1</strong>
+          <span>输出帧</span><strong>${stats.frames}</strong>
+          <span>画布</span><strong>${stats.canvasText}</strong>
+          <span>可见图层</span><strong>${stats.visible}</strong>
+          <span>已染色目标</span><strong>${appliedDyes.size}</strong>`;
+
+        $("#validationList").innerHTML = `
+          <div class="validation-item ${queueValid ? "ok" : "bad"}">${queueValid ? "存在可见且有效的拼合图层" : "队列中没有可导出的图层"}</div>
+          <div class="validation-item ${canvasValid ? "ok" : "bad"}">${canvasValid ? "所有可见图层画布兼容" : `${stats.blocked} 个图层与项目画布不兼容`}</div>
+          <div class="validation-item ok">输入资源保持只读，不会被覆盖</div>
+          <div class="validation-item ${entryValid ? "ok" : "bad"}">${target === "img" ? "将写入一个独立 IMG" : entryValid ? "NPK 条目路径有效，包内条目数为 1" : "NPK 条目路径无效"}</div>`;
+
+        $("#confirmExportBtn").disabled = !canExport;
+        $("#confirmExportBtn").textContent = target === "img" ? "导出一个 IMG" : "导出单 IMG NPK";
+      }
+
+      function renderAll() {
+        renderAssets();
+        renderAssetDetail();
+        renderQueue();
+        renderProperties();
+        renderDyeTargets();
+        renderWardrobes();
+        renderPreview();
+        updateStatus();
+      }
+
+      function thumbClass(asset) {
+        if (asset.kind.includes("遮罩")) return "mask";
+        const map = {
+          "皮肤": "skin",
+          "头发": "hair",
+          "上衣": "coat",
+          "裤子": "pants",
+          "帽子": "cap",
+          "武器": "weapon"
+        };
+        return map[asset.slot] || "coat";
+      }
+
+      function toast(message, type = "") {
+        const node = document.createElement("div");
+        node.className = `toast ${type}`;
+        node.textContent = message;
+        $("#toastStack").append(node);
+        setTimeout(() => {
+          node.style.opacity = "0";
+          node.style.transform = "translateY(6px)";
+          setTimeout(() => node.remove(), 220);
+        }, 2800);
+      }
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#039;");
+      }
+
+      function switchPage(page) {
+        $$(".page-tab").forEach(button => button.classList.toggle("active", button.dataset.page === page));
+        $$("[data-page-panel]").forEach(panel => panel.classList.toggle("active", panel.dataset.pagePanel === page));
+        if (page === "dye") {
+          renderDyeTargets();
+          drawDyePreviews();
+        }
+        if (page === "wardrobe") renderWardrobes();
+      }
+
+      function simulateImport(kind) {
+        const candidates = assets.filter(asset => !asset.imported && asset.sourceType === (kind === "npk" ? "NPK" : "IMG"));
+        if (!candidates.length) {
+          toast(`示例中的${kind === "npk" ? " NPK" : "独立 IMG"}资源已全部导入。`);
+          return;
+        }
+
+        candidates.forEach(asset => {
+          asset.imported = true;
+        });
+        selectedAssetId = candidates[0].id;
+        renderAll();
+        toast(
+          kind === "npk"
+            ? `已模拟读取 NPK 索引，新增 ${candidates.length} 个 IMG 条目。`
+            : `已模拟导入 ${candidates.length} 个独立 IMG。`
+        );
+      }
+
+      function setFrame(next) {
+        const frames = getQueueStats().frames;
+        if (!frames) {
+          currentFrame = 0;
+        } else {
+          currentFrame = (next + frames) % frames;
+        }
+        renderPreview();
+      }
+
+      function stopPlayback() {
+        if (playTimer) clearInterval(playTimer);
+        playTimer = null;
+        $("#playBtn").textContent = "▶";
+      }
+
+      function togglePlayback() {
+        if (playTimer) {
+          stopPlayback();
+          return;
+        }
+        $("#playBtn").textContent = "❚❚";
+        playTimer = setInterval(() => setFrame(currentFrame + 1), 90);
+      }
+
+      function bindEvents() {
+        $$(".page-tab").forEach(button => {
+          button.addEventListener("click", () => switchPage(button.dataset.page));
+        });
+
+        $$("[data-import]").forEach(button => {
+          button.addEventListener("click", () => simulateImport(button.dataset.import));
+        });
+
+        $("#assetSearch").addEventListener("input", renderAssets);
+        $("#slotFilter").addEventListener("change", renderAssets);
+
+        $$(".filter-chip").forEach(button => {
+          button.addEventListener("click", () => {
+            sourceFilter = button.dataset.sourceFilter;
+            $$(".filter-chip").forEach(item => item.classList.toggle("active", item === button));
+            renderAssets();
+          });
+        });
+
+        $("#assetList").addEventListener("click", event => {
+          const card = event.target.closest("[data-asset-id]");
+          if (!card) return;
+          selectedAssetId = card.dataset.assetId;
+          renderAssets();
+          renderAssetDetail();
+        });
+
+        $("#assetDetail").addEventListener("click", event => {
+          const add = event.target.closest("[data-add-asset]");
+          const family = event.target.closest("[data-add-family]");
+          if (add) addAssetToQueue(add.dataset.addAsset);
+          if (family) addFamilyToQueue(family.dataset.addFamily);
+        });
+
+        $("#queueList").addEventListener("click", event => {
+          const itemNode = event.target.closest("[data-queue-id]");
+          if (!itemNode) return;
+          const instanceId = itemNode.dataset.queueId;
+          selectedQueueId = instanceId;
+          const action = event.target.closest("[data-queue-action]")?.dataset.queueAction;
+          const item = queue.find(entry => entry.instanceId === instanceId);
+
+          if (action === "toggle" && item) item.visible = !item.visible;
+          if (action === "lock" && item) item.locked = !item.locked;
+          if (action === "up") return moveQueueItem(instanceId, "up");
+          if (action === "down") return moveQueueItem(instanceId, "down");
+
+          renderAll();
+        });
+
+        $("#queueList").addEventListener("dragstart", event => {
+          const itemNode = event.target.closest("[data-queue-id]");
+          if (!itemNode) return;
+          draggedQueueId = itemNode.dataset.queueId;
+          event.dataTransfer.effectAllowed = "move";
+        });
+
+        $("#queueList").addEventListener("dragover", event => {
+          const itemNode = event.target.closest("[data-queue-id]");
+          if (!itemNode || itemNode.dataset.queueId === draggedQueueId) return;
+          event.preventDefault();
+          $$(".queue-item.drag-over").forEach(node => node.classList.remove("drag-over"));
+          itemNode.classList.add("drag-over");
+        });
+
+        $("#queueList").addEventListener("drop", event => {
+          const targetNode = event.target.closest("[data-queue-id]");
+          if (!targetNode || !draggedQueueId) return;
+          event.preventDefault();
+          const from = queue.findIndex(item => item.instanceId === draggedQueueId);
+          const to = queue.findIndex(item => item.instanceId === targetNode.dataset.queueId);
+          if (from >= 0 && to >= 0 && from !== to) {
+            const [moved] = queue.splice(from, 1);
+            queue.splice(to, 0, moved);
+            selectedQueueId = moved.instanceId;
+          }
+          draggedQueueId = null;
+          renderAll();
+        });
+
+        $("#queueList").addEventListener("dragend", () => {
+          draggedQueueId = null;
+          $$(".queue-item.drag-over").forEach(node => node.classList.remove("drag-over"));
+        });
+
+        $("#propertyGrid").addEventListener("change", event => {
+          const item = queue.find(entry => entry.instanceId === selectedQueueId);
+          if (!item) return;
+          if (event.target.id === "propSlot") item.slot = event.target.value;
+          if (event.target.id === "propPalette") item.palette = Number(event.target.value);
+          if (event.target.id === "propOffsetX") item.offsetX = Number(event.target.value) || 0;
+          if (event.target.id === "propOffsetY") item.offsetY = Number(event.target.value) || 0;
+          if (event.target.id === "propFramePolicy") item.framePolicy = event.target.value;
+          renderAll();
+        });
+
+        $("#propertyGrid").addEventListener("click", event => {
+          if (event.target.id === "removeSelectedBtn" && selectedQueueId) removeQueueItem(selectedQueueId);
+          if (event.target.id === "jumpToDyeBtn" && selectedQueueId) {
+            selectedDyeInstance = selectedQueueId;
+            switchPage("dye");
+          }
+        });
+
+        $("#clearQueueBtn").addEventListener("click", () => {
+          queue = [];
+          selectedQueueId = null;
+          selectedDyeInstance = null;
+          projectCanvas = null;
+          appliedDyes.clear();
+          stopPlayback();
+          renderAll();
+          toast("拼合队列已清空；源资源仍保留。");
+        });
+
+        $("#frameSlider").addEventListener("input", event => setFrame(Number(event.target.value)));
+        $("#dyeFrameSlider").addEventListener("input", event => setFrame(Number(event.target.value)));
+        $("#prevFrameBtn").addEventListener("click", () => setFrame(currentFrame - 1));
+        $("#nextFrameBtn").addEventListener("click", () => setFrame(currentFrame + 1));
+        $("#playBtn").addEventListener("click", togglePlayback);
+
+        $$("[data-dye-frame]").forEach(button => {
+          button.addEventListener("click", () => setFrame(currentFrame + Number(button.dataset.dyeFrame)));
+        });
+
+        $("#toggleBoundsBtn").addEventListener("click", () => {
+          showBounds = !showBounds;
+          $("#toggleBoundsBtn").textContent = showBounds ? "隐藏边界" : "显示边界";
+          renderPreview();
+        });
+
+        $("#zoomSelect").addEventListener("change", event => {
+          $("#canvasWrap").classList.remove("zoom-100", "zoom-150");
+          if (event.target.value !== "fit") $("#canvasWrap").classList.add(`zoom-${event.target.value}`);
+        });
+
+        $$("[data-dye-scope]").forEach(button => {
+          button.addEventListener("click", () => {
+            dyeScope = button.dataset.dyeScope;
+            $$("[data-dye-scope]").forEach(item => item.classList.toggle("active", item === button));
+            renderDyeTargets();
+            drawDyePreviews();
+          });
+        });
+
+        $("#dyeTargetList").addEventListener("click", event => {
+          const button = event.target.closest("[data-dye-target]");
+          if (!button) return;
+          selectedDyeInstance = button.dataset.dyeTarget;
+          renderDyeTargets();
+          drawDyePreviews();
+        });
+
+        $("#dyeColor").addEventListener("input", event => {
+          dyeColor = event.target.value;
+          $("#dyeHex").value = dyeColor.toUpperCase();
+          $$(".swatch").forEach(swatch => swatch.classList.toggle("active", swatch.dataset.color.toLowerCase() === dyeColor.toLowerCase()));
+          drawDyePreviews();
+        });
+
+        $("#dyeHex").addEventListener("change", event => {
+          if (/^#[0-9a-f]{6}$/i.test(event.target.value)) {
+            dyeColor = event.target.value;
+            $("#dyeColor").value = dyeColor;
+            drawDyePreviews();
+          } else {
+            event.target.value = dyeColor.toUpperCase();
+            toast("请输入 #RRGGBB 格式的颜色。", "warning");
+          }
+        });
+
+        $("#swatches").addEventListener("click", event => {
+          const swatch = event.target.closest("[data-color]");
+          if (!swatch) return;
+          dyeColor = swatch.dataset.color;
+          $("#dyeColor").value = dyeColor;
+          $("#dyeHex").value = dyeColor.toUpperCase();
+          $$(".swatch").forEach(node => node.classList.toggle("active", node === swatch));
+          drawDyePreviews();
+        });
+
+        $("#dyeStrength").addEventListener("input", event => {
+          dyeStrength = Number(event.target.value);
+          $("#dyeStrengthValue").textContent = `${dyeStrength}%`;
+          drawDyePreviews();
+        });
+
+        $("#applyDyeBtn").addEventListener("click", () => {
+          const affected = getDyeAffectedItems();
+          affected.forEach(item => appliedDyes.set(item.instanceId, {
+            color: dyeColor,
+            strength: dyeStrength / 100
+          }));
+          renderAll();
+          toast(`已把染色配方应用到 ${affected.length} 个 IMG；导出时将烘焙到一个 IMG。`);
+        });
+
+        $("#resetDyeBtn").addEventListener("click", () => {
+          getDyeAffectedItems().forEach(item => appliedDyes.delete(item.instanceId));
+          renderAll();
+          toast("当前范围已恢复原色。");
+        });
+
+        $("#wardrobeSearch").addEventListener("input", renderWardrobes);
+        $("#wardrobeGroups").addEventListener("click", event => {
+          const button = event.target.closest("[data-wardrobe-group]");
+          if (!button) return;
+          wardrobeGroup = button.dataset.wardrobeGroup;
+          $$(".group-item").forEach(item => item.classList.toggle("active", item === button));
+          renderWardrobes();
+        });
+
+        $("#wardrobeCards").addEventListener("click", event => {
+          const card = event.target.closest("[data-wardrobe-id]");
+          if (!card) return;
+          selectedWardrobeId = card.dataset.wardrobeId;
+          renderWardrobes();
+        });
+
+        $("#saveWardrobeBtn").addEventListener("click", () => {
+          const stats = getQueueStats();
+          const id = `wardrobe-${Date.now()}`;
+          wardrobes.unshift({
+            id,
+            name: `我的拼合方案 ${wardrobes.length + 1}`,
+            group: "常用搭配",
+            favorite: false,
+            health: "可用",
+            layers: queue.length,
+            dyed: appliedDyes.size,
+            frames: stats.frames,
+            updated: "刚刚",
+            color: dyeColor,
+            note: "由当前拼合队列保存的原型快照。",
+            snapshot: queue.map(item => item.assetId)
+          });
+          selectedWardrobeId = id;
+          wardrobeGroup = "全部";
+          $$(".group-item").forEach(item => item.classList.toggle("active", item.dataset.wardrobeGroup === "全部"));
+          renderWardrobes();
+          toast("当前拼合已保存到时装橱窗（仅原型内存）。");
+        });
+
+        $("#restoreWardrobeBtn").addEventListener("click", () => {
+          const card = wardrobes.find(entry => entry.id === selectedWardrobeId);
+          if (!card) return;
+          card.snapshot.forEach(assetId => {
+            const asset = getAsset(assetId);
+            if (asset) asset.imported = true;
+          });
+          queue = card.snapshot
+            .map((assetId, index) => makeQueueItem(assetId, `restored-${Date.now()}-${index}`))
+            .filter(item => getAsset(item.assetId));
+          projectCanvas = queue.length ? [...getAsset(queue[queue.length - 1].assetId).canvas] : null;
+          selectedQueueId = queue[0]?.instanceId || null;
+          selectedDyeInstance = selectedQueueId;
+          appliedDyes.clear();
+          renderAll();
+          switchPage("compose");
+          toast(`已恢复“${card.name}”。请检查源状态和兼容性后再导出。`);
+        });
+
+        $("#deleteWardrobeBtn").addEventListener("click", () => {
+          const card = wardrobes.find(entry => entry.id === selectedWardrobeId);
+          if (!card) return;
+          wardrobes = wardrobes.filter(entry => entry.id !== selectedWardrobeId);
+          selectedWardrobeId = wardrobes[0]?.id || null;
+          renderWardrobes();
+          toast(`已删除橱窗卡片“${card.name}”；源文件未受影响。`);
+        });
+
+        $$("[data-open-export]").forEach(button => {
+          button.addEventListener("click", () => {
+            updateExportDialog();
+            $("#exportDialog").showModal();
+          });
+        });
+
+        $$("[data-close-export]").forEach(button => {
+          button.addEventListener("click", () => $("#exportDialog").close());
+        });
+
+        $$('input[name="exportTarget"]').forEach(radio => radio.addEventListener("change", updateExportDialog));
+        $("#npkEntryPath").addEventListener("input", updateExportDialog);
+
+        $("#confirmExportBtn").addEventListener("click", () => {
+          const target = $('input[name="exportTarget"]:checked').value;
+          $("#exportDialog").close();
+          toast(
+            target === "img"
+              ? "原型演示：将导出一个多帧 IMG；未写入真实文件。"
+              : "原型演示：将导出只含一个 IMG 条目的新 NPK；未写入真实文件。"
+          );
+        });
+
+        $("#newProjectBtn").addEventListener("click", () => {
+          queue = [];
+          projectCanvas = null;
+          selectedQueueId = null;
+          appliedDyes.clear();
+          renderAll();
+          toast("已创建空白项目（原型状态）。");
+        });
+
+        $("#openProjectBtn").addEventListener("click", () => {
+          toast("项目打开对话框将在实现阶段接入；当前展示示例项目。");
+        });
+
+        $("#saveProjectBtn").addEventListener("click", () => {
+          toast("项目已模拟保存为 .dnfavatar；未写入真实文件。");
+        });
+
+        $("#exportDialog").addEventListener("click", event => {
+          const rect = $("#exportDialog").getBoundingClientRect();
+          const outside =
+            event.clientX < rect.left ||
+            event.clientX > rect.right ||
+            event.clientY < rect.top ||
+            event.clientY > rect.bottom;
+          if (outside) $("#exportDialog").close();
+        });
+
+        window.addEventListener("resize", () => {
+          renderPreview();
+        });
+      }
+
+      bindEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
