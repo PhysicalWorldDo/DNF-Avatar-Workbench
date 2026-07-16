@@ -2,7 +2,8 @@ use std::fs;
 
 use avatar_workbench_core::{
     delete_wardrobe_card, load_asset_frame_page, load_wardrobe, preview_project_frame,
-    save_wardrobe_card, CanvasSize, FramePolicy, Project, QueueItem, WardrobeCard,
+    save_wardrobe_card, smoke_test, wardrobe_path_from_executable, CanvasSize, FramePolicy,
+    Project, QueueItem, WardrobeCard,
 };
 use dnflib::{Compression, ImageFormat, ImgBuilder};
 
@@ -22,6 +23,25 @@ fn write_img(path: &std::path::Path) {
         )
         .expect("frame");
     builder.save_file(path).expect("save IMG");
+}
+
+#[test]
+fn smoke_contract_and_packaged_storage_path_are_core_behaviors() {
+    let smoke = smoke_test().expect("smoke test");
+    assert!(smoke.empty_startup);
+    assert!(smoke.capabilities.contains(&"standalone-img".to_string()));
+    assert!(smoke.capabilities.contains(&"single-img-npk".to_string()));
+    assert!(smoke
+        .capabilities
+        .contains(&"plain-json-wardrobe".to_string()));
+
+    let path = wardrobe_path_from_executable(std::path::Path::new(
+        r"E:\Tools\dnf_avatar_workbench\bin\app\DnfAvatarWorkbench.exe",
+    ));
+    assert_eq!(
+        path,
+        std::path::Path::new(r"E:\Tools\dnf_avatar_workbench\data\wardrobe.json")
+    );
 }
 
 #[test]
@@ -77,4 +97,3 @@ fn frame_page_and_composed_preview_return_png_data_urls() {
     assert_eq!(preview.frame_count, 1);
     assert!(preview.data_url.starts_with("data:image/png;base64,"));
 }
-
