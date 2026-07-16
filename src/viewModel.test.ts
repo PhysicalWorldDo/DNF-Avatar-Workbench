@@ -5,8 +5,10 @@ import {
   addAssetToQueue,
   createEmptyProject,
   exportActionLabel,
+  frameRangeLabel,
   groupBrowserItemsByNpk,
   moveQueueItem,
+  recomputeProjectCanvas,
   removeQueueItem,
   updateQueueItem,
   wardrobeGroupOptions,
@@ -35,11 +37,32 @@ const coat: Asset = {
 
 {
   const project = addAssetToLibrary(createEmptyProject(), coat);
-  assert.deepEqual(project.canvas, canvas);
+  assert.equal(project.canvas, null);
   const queued = addAssetToQueue(project, "coat");
+  assert.deepEqual(queued.canvas, canvas);
   assert.equal(queued.queue[0].assetId, "coat");
   assert.equal(queued.queue[0].slot, "上衣");
   assert.equal(addAssetToQueue(queued, "coat").queue.length, 1);
+}
+
+{
+  let project = addAssetToLibrary(createEmptyProject(), {
+    ...coat,
+    id: "wide",
+    canvas: { width: 629, height: 258 },
+  });
+  project = addAssetToLibrary(project, {
+    ...coat,
+    id: "tall",
+    canvas: { width: 451, height: 451 },
+  });
+  project = addAssetToQueue(project, "wide");
+  project = addAssetToQueue(project, "tall");
+  assert.deepEqual(project.canvas, { width: 629, height: 451 });
+
+  project = removeQueueItem(project, project.queue.find((item) => item.assetId === "wide")!.instanceId);
+  assert.deepEqual(project.canvas, { width: 451, height: 451 });
+  assert.deepEqual(recomputeProjectCanvas({ ...project, queue: [] }).canvas, null);
 }
 
 {
@@ -68,6 +91,9 @@ const coat: Asset = {
 
 assert.equal(exportActionLabel("img"), "导出一个 IMG");
 assert.equal(exportActionLabel("npk"), "导出单 IMG NPK");
+assert.equal(frameRangeLabel(0, 16), "0 / 15");
+assert.equal(frameRangeLabel(15, 16), "15 / 15");
+assert.equal(frameRangeLabel(0, 0), "0 / 0");
 assert.deepEqual(
   wardrobeGroupOptions([
     { group: "测试方案" },

@@ -132,10 +132,10 @@ fn queue_first_item_is_front_and_short_sources_become_transparent() {
 }
 
 #[test]
-fn strict_canvas_validation_blocks_mismatched_assets() {
-    let mut project = Project::new("strict canvas");
+fn larger_project_canvas_accepts_smaller_asset_canvases() {
+    let mut project = Project::new("maximum canvas");
     project.canvas = Some(CanvasSize {
-        width: 500,
+        width: 629,
         height: 500,
     });
     project.assets = vec![asset(
@@ -149,7 +149,28 @@ fn strict_canvas_validation_blocks_mismatched_assets() {
     project.queue = vec![queue_item("legacy-instance", "legacy")];
 
     let diagnostics = validate_project(&project);
+    assert!(diagnostics.is_empty());
+}
+
+#[test]
+fn project_canvas_smaller_than_an_asset_is_blocking() {
+    let mut project = Project::new("undersized canvas");
+    project.canvas = Some(CanvasSize {
+        width: 400,
+        height: 400,
+    });
+    project.assets = vec![asset(
+        "large",
+        1,
+        CanvasSize {
+            width: 629,
+            height: 451,
+        },
+    )];
+    project.queue = vec![queue_item("large-instance", "large")];
+
+    let diagnostics = validate_project(&project);
     assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0].code, "canvas_mismatch");
+    assert_eq!(diagnostics[0].code, "canvas_too_small");
     assert!(diagnostics[0].blocking);
 }
