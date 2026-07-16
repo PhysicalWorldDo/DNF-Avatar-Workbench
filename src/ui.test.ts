@@ -5,6 +5,7 @@ import { hexToRgb, renderAppShell } from "./ui.ts";
 
 const html = renderAppShell();
 const mainSource = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
+const stylesSource = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
 for (const text of [
   "DNF 时装拼合",
   "导入 NPK",
@@ -31,6 +32,10 @@ assert.ok(mainSource.includes('addEventListener("dblclick"'));
 assert.ok(mainSource.includes('draggable="${!item.locked}"'));
 assert.ok(!mainSource.includes('data-queue-action="up"'));
 assert.ok(!mainSource.includes('data-queue-action="down"'));
+assert.ok(
+  stylesSource.includes("grid-template-columns: 240px minmax(500px,1fr) 330px"),
+  "dye workspace must fit the supported 1120px minimum window width",
+);
 assert.equal((html.match(/data-dye-scope=/g) ?? []).length, 2);
 assert.ok(!html.includes('data-dye-scope="slot"'));
 for (const contract of [
