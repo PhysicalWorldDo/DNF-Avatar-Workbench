@@ -173,7 +173,8 @@ pub struct RenderedFrame {
     pub pixels: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub code: String,
     pub message: String,
@@ -280,6 +281,14 @@ pub struct WardrobeStore {
     pub cards: Vec<WardrobeCard>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmokePayload {
+    pub version: String,
+    pub empty_startup: bool,
+    pub capabilities: Vec<String>,
+}
+
 impl Default for WardrobeStore {
     fn default() -> Self {
         Self {
@@ -287,6 +296,53 @@ impl Default for WardrobeStore {
             cards: Vec::new(),
         }
     }
+}
+
+pub fn smoke_test() -> Result<SmokePayload, WorkbenchError> {
+    let project = Project::new("smoke");
+    let empty_startup =
+        project.assets.is_empty() && project.queue.is_empty() && project.canvas.is_none();
+    if !empty_startup {
+        return Err(WorkbenchError::Validation(
+            "new project is not an empty workbench".into(),
+        ));
+    }
+    Ok(SmokePayload {
+        version: env!("CARGO_PKG_VERSION").into(),
+        empty_startup,
+        capabilities: [
+            "npk-index",
+            "standalone-img",
+            "single-img",
+            "single-img-npk",
+            "pixel-dye",
+            "plain-json-project",
+            "plain-json-wardrobe",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect(),
+    })
+}
+
+pub fn wardrobe_path_from_executable(executable: &Path) -> std::path::PathBuf {
+    let executable_directory = executable.parent().unwrap_or_else(|| Path::new("."));
+    let root = if executable_directory
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("app"))
+        && executable_directory
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name.eq_ignore_ascii_case("bin"))
+    {
+        executable_directory
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(executable_directory)
+    } else {
+        executable_directory
+    };
+    root.join("data").join("wardrobe.json")
 }
 
 pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
