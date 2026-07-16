@@ -1,9 +1,9 @@
 use std::fs;
 
 use avatar_workbench_core::{
-    export_img_file, export_npk_file, inspect_npk, inspect_npk_assets, inspect_npk_entry,
-    inspect_asset_color_blocks, inspect_standalone_img, load_asset_frame_page, FramePolicy,
-    Project, QueueItem,
+    export_img_file, export_npk_file, inspect_asset_color_blocks, inspect_npk, inspect_npk_assets,
+    inspect_npk_entry, inspect_standalone_img, load_asset_frame_page, FramePolicy, Project,
+    QueueItem,
 };
 use dnf_assets::NpkEntryIndex;
 use dnflib::{compiled_source_dir, Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
