@@ -59,8 +59,11 @@ pub enum SourceKind {
         path: String,
     },
     NpkEntry {
+        #[serde(rename = "npkPath", alias = "npk_path")]
         npk_path: String,
+        #[serde(rename = "entryIndex", alias = "entry_index")]
         entry_index: usize,
+        #[serde(rename = "logicalPath", alias = "logical_path")]
         logical_path: String,
     },
 }
