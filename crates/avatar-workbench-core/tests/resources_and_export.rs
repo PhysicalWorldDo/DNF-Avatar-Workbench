@@ -255,6 +255,31 @@ fn npk_batch_parses_all_img_entries_and_reports_progress_without_stopping_on_err
 }
 
 #[test]
+#[ignore = "requires DNF_AVATAR_REAL_NPK to point to a local user-owned NPK"]
+fn real_npk_batch_can_be_checked_without_modifying_the_source_file() {
+    let path = std::env::var("DNF_AVATAR_REAL_NPK")
+        .expect("set DNF_AVATAR_REAL_NPK to the local NPK under test");
+    let mut last_progress = (0, 0);
+    let batch = inspect_npk_assets(std::path::Path::new(&path), |completed, total| {
+        last_progress = (completed, total);
+    })
+    .expect("inspect real NPK");
+
+    assert!(!batch.inspection.entries.is_empty());
+    assert_eq!(
+        batch.assets.len() + batch.errors.len(),
+        batch.inspection.entries.len()
+    );
+    assert_eq!(
+        last_progress,
+        (
+            batch.inspection.entries.len(),
+            batch.inspection.entries.len()
+        )
+    );
+}
+
+#[test]
 fn exports_exactly_one_img_or_one_entry_npk_and_reopens_both() {
     let directory = tempfile::tempdir().expect("temp directory");
     let source_path = directory.path().join("coat.img");

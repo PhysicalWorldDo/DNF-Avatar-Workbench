@@ -54,6 +54,12 @@ export type NpkBrowserGroup<T> = {
   items: T[];
 };
 
+export type ClassifiedImportPaths = {
+  npkPaths: string[];
+  imgPaths: string[];
+  unsupportedPaths: string[];
+};
+
 export function normalizeNpkSourcePath(path: string): string {
   return path.trim().replaceAll("\\", "/").toLowerCase();
 }
@@ -86,6 +92,24 @@ export function groupBrowserItemsByNpk<T extends BrowserSourceItem>(
     standaloneItems,
     npkGroups: [...groups.values()],
   };
+}
+
+export function classifyImportPaths(paths: string[]): ClassifiedImportPaths {
+  const result: ClassifiedImportPaths = {
+    npkPaths: [],
+    imgPaths: [],
+    unsupportedPaths: [],
+  };
+  const seen = new Set<string>();
+  for (const path of paths) {
+    const normalized = path.trim().replaceAll("\\", "/").toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    if (normalized.endsWith(".npk")) result.npkPaths.push(path);
+    else if (normalized.endsWith(".img")) result.imgPaths.push(path);
+    else result.unsupportedPaths.push(path);
+  }
+  return result;
 }
 
 export function createEmptyProject(): Project {

@@ -17,8 +17,6 @@ export function renderAppShell(): string {
         <div class="top-actions">
           <button id="new-project">新建</button>
           <button id="open-project">打开</button>
-          <button data-import="npk">导入 NPK</button>
-          <button data-import="img">导入 IMG</button>
           <button id="save-project">保存</button>
           <button class="primary" data-open-export>导出一个 IMG</button>
         </div>
@@ -168,6 +166,10 @@ export function renderAppShell(): string {
       </main>
 
       <footer class="statusbar">
+        <div id="import-progress" class="import-progress hidden" aria-live="polite">
+          <div id="import-progress-fill" class="import-progress-fill"></div>
+          <span id="import-progress-label">等待导入</span>
+        </div>
         <span id="status-state" class="ready">● 就绪</span>
         <span id="status-message">空工作台；不会自动加载历史数据</span>
         <span class="status-spacer"></span>
@@ -175,6 +177,13 @@ export function renderAppShell(): string {
         <span id="status-queue">队列 0</span>
         <span>本地模式 · 禁止上传</span>
       </footer>
+    </div>
+
+    <div id="file-drop-overlay" class="file-drop-overlay hidden">
+      <div>
+        <strong>拖入一个或多个 NPK / IMG</strong>
+        <span>NPK 会在导入时解析 IMG 元数据与首个有效缩略图</span>
+      </div>
     </div>
 
     <dialog id="export-dialog">

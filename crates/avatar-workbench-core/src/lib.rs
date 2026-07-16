@@ -190,7 +190,8 @@ pub struct Diagnostic {
 #[serde(rename_all = "camelCase")]
 pub struct AssetInspection {
     pub asset: Asset,
-    pub thumbnail_data_url: String,
+    pub thumbnail_data_url: Option<String>,
+    pub thumbnail_frame_index: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +208,22 @@ pub struct NpkInspection {
     pub npk_path: String,
     pub npk_name: String,
     pub entries: Vec<NpkImgEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpkAssetError {
+    pub entry_index: usize,
+    pub logical_path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NpkAssetBatch {
+    pub inspection: NpkInspection,
+    pub assets: Vec<AssetInspection>,
+    pub errors: Vec<NpkAssetError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -534,6 +551,10 @@ pub fn inspect_standalone_img(path: &Path) -> Result<AssetInspection, WorkbenchE
 
 pub fn inspect_npk(path: &Path) -> Result<NpkInspection, WorkbenchError> {
     let index = NpkEntryIndex::load(path)?;
+    inspect_npk_index(path, &index)
+}
+
+fn inspect_npk_index(path: &Path, index: &NpkEntryIndex) -> Result<NpkInspection, WorkbenchError> {
     let mut entries = index
         .entries()
         .iter()
@@ -573,6 +594,14 @@ pub fn inspect_npk_entry(
     entry_index: usize,
 ) -> Result<AssetInspection, WorkbenchError> {
     let index = NpkEntryIndex::load(path)?;
+    inspect_npk_entry_from_index(path, &index, entry_index)
+}
+
+fn inspect_npk_entry_from_index(
+    path: &Path,
+    index: &NpkEntryIndex,
+    entry_index: usize,
+) -> Result<AssetInspection, WorkbenchError> {
     let entry = index
         .entries()
         .get(entry_index)
@@ -598,6 +627,35 @@ pub fn inspect_npk_entry(
             logical_path,
         },
     )
+}
+
+pub fn inspect_npk_assets(
+    path: &Path,
+    mut report_progress: impl FnMut(usize, usize),
+) -> Result<NpkAssetBatch, WorkbenchError> {
+    let index = NpkEntryIndex::load(path)?;
+    let inspection = inspect_npk_index(path, &index)?;
+    let total = inspection.entries.len();
+    let mut assets = Vec::with_capacity(total);
+    let mut errors = Vec::new();
+
+    for (position, entry) in inspection.entries.iter().enumerate() {
+        match inspect_npk_entry_from_index(path, &index, entry.entry_index) {
+            Ok(asset) => assets.push(asset),
+            Err(error) => errors.push(NpkAssetError {
+                entry_index: entry.entry_index,
+                logical_path: entry.logical_path.clone(),
+                message: error.to_string(),
+            }),
+        }
+        report_progress(position + 1, total);
+    }
+
+    Ok(NpkAssetBatch {
+        inspection,
+        assets,
+        errors,
+    })
 }
 
 pub fn load_project_sources(
@@ -883,8 +941,21 @@ fn inspect_image(
         return Err(WorkbenchError::EmptyImg);
     }
     let canvas = effective_canvas(&image)?;
-    let first = image.decode_rgba(0)?;
-    let png = encode_png(first.width, first.height, &first.pixels)?;
+    let mut thumbnail_data_url = None;
+    let mut thumbnail_frame_index = None;
+    for frame_index in 0..frame_count {
+        let frame = image.decode_rgba(frame_index)?;
+        if !frame.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+            continue;
+        }
+        let png = encode_png(frame.width, frame.height, &frame.pixels)?;
+        thumbnail_data_url = Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ));
+        thumbnail_frame_index = Some(frame_index);
+        break;
+    }
     let id_material = match &kind {
         SourceKind::StandaloneImg { path } => format!("img:{path}"),
         SourceKind::NpkEntry {
@@ -905,10 +976,8 @@ fn inspect_image(
             canvas,
             version: image.version(),
         },
-        thumbnail_data_url: format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(png)
-        ),
+        thumbnail_data_url,
+        thumbnail_frame_index,
     })
 }
 

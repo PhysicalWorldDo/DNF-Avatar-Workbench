@@ -1,10 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 import {
   addAssetToLibrary,
   addAssetToQueue,
   blockingCanvasItems,
+  classifyImportPaths,
   createEmptyProject,
   exportActionLabel,
   frameRangeLabel,
@@ -24,9 +27,24 @@ import {
 import { hexToRgb, renderAppShell } from "./ui";
 import "./styles.css";
 
-type AssetInspection = { asset: Asset; thumbnailDataUrl: string };
+type AssetInspection = {
+  asset: Asset;
+  thumbnailDataUrl: string | null;
+  thumbnailFrameIndex: number | null;
+};
 type NpkEntry = { entryIndex: number; logicalPath: string; byteSize: number };
 type NpkInspection = { npkPath: string; npkName: string; entries: NpkEntry[] };
+type NpkAssetError = { entryIndex: number; logicalPath: string; message: string };
+type NpkAssetBatch = {
+  inspection: NpkInspection;
+  assets: AssetInspection[];
+  errors: NpkAssetError[];
+};
+type NpkImportProgress = {
+  path: string;
+  completed: number;
+  total: number;
+};
 type FramePage = {
   totalFrames: number;
   startIndex: number;
@@ -101,7 +119,10 @@ let wardrobeLoaded = false;
 let wardrobeStore: WardrobeStore = { schemaVersion: 1, cards: [] };
 let selectedWardrobeId = "";
 let wardrobeGroup = "all";
+let importBusy = false;
+let activeNpkImportPath = "";
 const thumbnails = new Map<string, string>();
+const assetImportErrors = new Map<string, string>();
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -135,6 +156,22 @@ function toast(message: string, error = false): void {
   node.textContent = message;
   el("toast-stack").append(node);
   window.setTimeout(() => node.remove(), 3200);
+}
+
+function setImportProgress(label: string, completed = 0, total = 0): void {
+  const progress = el("import-progress");
+  const fill = el("import-progress-fill");
+  progress.classList.remove("hidden");
+  progress.classList.toggle("indeterminate", total <= 0);
+  fill.style.width = total > 0 ? `${Math.min(100, (completed / total) * 100)}%` : "";
+  el("import-progress-label").textContent = label;
+}
+
+function hideImportProgress(): void {
+  const progress = el("import-progress");
+  progress.classList.add("hidden");
+  progress.classList.remove("indeterminate");
+  el("import-progress-fill").style.width = "0";
 }
 
 function setDirty(value = true): void {
@@ -171,7 +208,7 @@ function browserItems(): BrowserItem[] {
   const items = new Map<string, BrowserItem>();
   for (const source of npkSources) {
     for (const entry of source.entries) {
-      const key = `npk:${normalizeNpkSourcePath(source.npkPath)}:${entry.entryIndex}`;
+      const key = browserKeyForNpkEntry(source.npkPath, entry.entryIndex);
       items.set(key, {
         key,
         name: entry.logicalPath.split("/").pop() ?? entry.logicalPath,
@@ -186,7 +223,7 @@ function browserItems(): BrowserItem[] {
   for (const asset of project.assets) {
     const npk = kindNpkFields(asset);
     const key = npk
-      ? `npk:${normalizeNpkSourcePath(npk.npkPath)}:${npk.entryIndex}`
+      ? browserKeyForNpkEntry(npk.npkPath, npk.entryIndex)
       : `img:${asset.kind.type === "standaloneImg" ? asset.kind.path.toLowerCase() : asset.id}`;
     items.set(key, {
       key,
@@ -202,6 +239,10 @@ function browserItems(): BrowserItem[] {
   return [...items.values()];
 }
 
+function browserKeyForNpkEntry(npkPath: string, entryIndex: number): string {
+  return `npk:${normalizeNpkSourcePath(npkPath)}:${entryIndex}`;
+}
+
 function assetForBrowserItem(item: BrowserItem): Asset | undefined {
   if (item.asset) return project.assets.find((asset) => asset.id === item.asset?.id);
   return undefined;
@@ -210,6 +251,8 @@ function assetForBrowserItem(item: BrowserItem): Asset | undefined {
 async function ensureBrowserAsset(item: BrowserItem): Promise<Asset> {
   const existing = assetForBrowserItem(item);
   if (existing) return existing;
+  const importError = assetImportErrors.get(item.key);
+  if (importError) throw new Error(importError);
   if (!item.npkPath || item.entryIndex === undefined) throw new Error("资源没有可读取的来源");
   setStatus(`正在读取 ${item.name}…`, "busy");
   const inspected = await invoke<AssetInspection>("inspect_npk_entry", {
@@ -218,7 +261,8 @@ async function ensureBrowserAsset(item: BrowserItem): Promise<Asset> {
   });
   inspected.asset.slot = inferSlot(inspected.asset.logicalPath);
   project = addAssetToLibrary(project, inspected.asset);
-  thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
+  if (inspected.thumbnailDataUrl) thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
+  else thumbnails.delete(inspected.asset.id);
   setDirty();
   return inspected.asset;
 }
@@ -237,15 +281,16 @@ function npkSourceName(path: string): string {
 function renderAssetCard(item: BrowserItem): string {
   const asset = assetForBrowserItem(item);
   const blocked = Boolean(project.canvas && asset &&
-    (asset.canvas.width !== project.canvas.width || asset.canvas.height !== project.canvas.height));
+    (asset.canvas.width > project.canvas.width || asset.canvas.height > project.canvas.height));
   const thumbnail = asset ? thumbnails.get(asset.id) : undefined;
+  const importError = assetImportErrors.get(item.key);
   return `
-    <article class="asset-card ${item.key === selectedBrowserKey ? "selected" : ""} ${blocked ? "blocked" : ""}" data-browser-key="${escapeHtml(item.key)}">
-      <div class="asset-thumb">${thumbnail ? `<img src="${thumbnail}" alt="">` : item.sourceType}</div>
+    <article class="asset-card ${item.key === selectedBrowserKey ? "selected" : ""} ${blocked || importError ? "blocked" : ""}" data-browser-key="${escapeHtml(item.key)}">
+      <div class="asset-thumb">${thumbnail ? `<img src="${thumbnail}" alt="">` : asset ? "无" : item.sourceType}</div>
       <div>
         <div class="asset-name">${escapeHtml(item.name)}</div>
-        <div class="asset-meta">${asset ? `${asset.frameCount} 帧 · ${asset.canvas.width}×${asset.canvas.height} · Ver${asset.version}` : "按需解析元数据"}</div>
-        <div class="tags"><span class="tag cyan">${escapeHtml(item.slot)}</span><span class="tag">${item.sourceType}</span>${blocked ? `<span class="tag danger">画布不兼容</span>` : ""}</div>
+        <div class="asset-meta">${asset ? `${asset.frameCount} 帧 · ${asset.canvas.width}×${asset.canvas.height} · Ver${asset.version}` : importError ? escapeHtml(importError) : "正在等待解析"}</div>
+        <div class="tags"><span class="tag cyan">${escapeHtml(item.slot)}</span><span class="tag">${item.sourceType}</span>${importError ? `<span class="tag danger">解析失败</span>` : ""}</div>
       </div>
     </article>`;
 }
@@ -667,43 +712,168 @@ function renderAll(): void {
   if (currentPage === "wardrobe" && wardrobeLoaded) renderWardrobe();
 }
 
-async function importNpk(): Promise<void> {
-  const path = await open({ multiple: false, filters: [{ name: "DNF NPK", extensions: ["npk", "NPK"] }] });
-  if (!path || Array.isArray(path)) return;
-  setStatus("正在只读读取 NPK 索引…", "busy");
-  try {
-    const inspected = await invoke<NpkInspection>("inspect_npk", { path });
-    npkSources = [...npkSources.filter((source) => source.npkPath.toLowerCase() !== inspected.npkPath.toLowerCase()), inspected];
-    setStatus(`已读取 ${inspected.npkName} · ${inspected.entries.length} 个 IMG`);
-    toast(`NPK 已作为只读来源加入：${inspected.npkName}`);
-    renderAll();
-  } catch (error) {
-    setStatus(String(error), "error");
-    toast(String(error), true);
+function importSelectionPaths(value: string | string[] | null): string[] {
+  if (!value) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function rememberInspection(inspected: AssetInspection, sourcePath: string): void {
+  inspected.asset.slot = inferSlot(inspected.asset.logicalPath || sourcePath);
+  project = addAssetToLibrary(project, inspected.asset);
+  if (inspected.thumbnailDataUrl) thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
+  else thumbnails.delete(inspected.asset.id);
+}
+
+function replaceNpkInspection(inspection: NpkInspection): void {
+  const key = normalizeNpkSourcePath(inspection.npkPath);
+  npkSources = [
+    ...npkSources.filter((source) => normalizeNpkSourcePath(source.npkPath) !== key),
+    inspection,
+  ];
+}
+
+function clearNpkImportErrors(path: string): void {
+  const prefix = `npk:${normalizeNpkSourcePath(path)}:`;
+  for (const key of assetImportErrors.keys()) {
+    if (key.startsWith(prefix)) assetImportErrors.delete(key);
   }
 }
 
-async function importImg(): Promise<void> {
-  const paths = await open({ multiple: true, filters: [{ name: "DNF IMG", extensions: ["img", "IMG"] }] });
-  if (!paths) return;
-  const selected = Array.isArray(paths) ? paths : [paths];
-  setStatus(`正在读取 ${selected.length} 个独立 IMG…`, "busy");
-  try {
-    for (const path of selected) {
-      const inspected = await invoke<AssetInspection>("inspect_standalone_img", { path });
-      inspected.asset.slot = inferSlot(path);
-      project = addAssetToLibrary(project, inspected.asset);
-      thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
-      selectedAssetId = inspected.asset.id;
-      selectedBrowserKey = `img:${path.toLowerCase()}`;
-    }
-    setDirty();
-    setStatus(`已导入 ${selected.length} 个独立 IMG`);
-    renderAll();
-  } catch (error) {
-    setStatus(String(error), "error");
-    toast(String(error), true);
+async function importPaths(paths: string[]): Promise<void> {
+  const classified = classifyImportPaths(paths);
+  const supportedCount = classified.npkPaths.length + classified.imgPaths.length;
+  if (!supportedCount) {
+    if (classified.unsupportedPaths.length) toast("仅支持导入 .npk 和 .img 文件。", true);
+    return;
   }
+  if (importBusy) {
+    toast("已有导入任务正在进行，请等待完成。");
+    return;
+  }
+
+  importBusy = true;
+  let importedAssets = 0;
+  let importedSources = 0;
+  let failedAssets = 0;
+  let changed = false;
+  setStatus(`正在导入 ${supportedCount} 个文件…`, "busy");
+  try {
+    for (let index = 0; index < classified.npkPaths.length; index += 1) {
+      const path = classified.npkPaths[index];
+      activeNpkImportPath = path;
+      setImportProgress(
+        `解析 NPK ${index + 1} / ${classified.npkPaths.length}：${sourceFileName(path)}`,
+      );
+      try {
+        const batch = await invoke<NpkAssetBatch>("inspect_npk_assets", { path });
+        replaceNpkInspection(batch.inspection);
+        clearNpkImportErrors(batch.inspection.npkPath);
+        for (const inspected of batch.assets) {
+          rememberInspection(inspected, inspected.asset.logicalPath);
+        }
+        for (const error of batch.errors) {
+          assetImportErrors.set(
+            browserKeyForNpkEntry(batch.inspection.npkPath, error.entryIndex),
+            error.message,
+          );
+        }
+        const firstAsset = batch.assets[0]?.asset;
+        if (firstAsset) {
+          const npk = kindNpkFields(firstAsset);
+          selectedAssetId = firstAsset.id;
+          if (npk) selectedBrowserKey = browserKeyForNpkEntry(npk.npkPath, npk.entryIndex);
+        }
+        importedAssets += batch.assets.length;
+        failedAssets += batch.errors.length;
+        importedSources += 1;
+        changed = true;
+        renderAll();
+      } catch (error) {
+        failedAssets += 1;
+        toast(`${sourceFileName(path)}：${String(error)}`, true);
+      }
+    }
+
+    for (let index = 0; index < classified.imgPaths.length; index += 1) {
+      const path = classified.imgPaths[index];
+      setImportProgress(
+        `解析 IMG ${index + 1} / ${classified.imgPaths.length}：${sourceFileName(path)}`,
+        index,
+        classified.imgPaths.length,
+      );
+      try {
+        const inspected = await invoke<AssetInspection>("inspect_standalone_img", { path });
+        rememberInspection(inspected, path);
+        selectedAssetId = inspected.asset.id;
+        selectedBrowserKey = `img:${path.toLowerCase()}`;
+        importedAssets += 1;
+        importedSources += 1;
+        changed = true;
+      } catch (error) {
+        failedAssets += 1;
+        toast(`${sourceFileName(path)}：${String(error)}`, true);
+      }
+      setImportProgress(
+        `解析 IMG ${index + 1} / ${classified.imgPaths.length}：${sourceFileName(path)}`,
+        index + 1,
+        classified.imgPaths.length,
+      );
+    }
+
+    if (changed) setDirty();
+    renderAll();
+    const ignored = classified.unsupportedPaths.length;
+    const summary = `已导入 ${importedSources} 个来源 · 解析 ${importedAssets} 个 IMG`
+      + `${failedAssets ? ` · 失败 ${failedAssets}` : ""}`
+      + `${ignored ? ` · 忽略 ${ignored}` : ""}`;
+    setStatus(summary, failedAssets ? "error" : "ready");
+    toast(summary, failedAssets > 0);
+    if (ignored) toast("已忽略非 NPK/IMG 文件。");
+  } finally {
+    activeNpkImportPath = "";
+    importBusy = false;
+    hideImportProgress();
+  }
+}
+
+async function importNpk(): Promise<void> {
+  const paths = await open({
+    multiple: true,
+    filters: [{ name: "DNF NPK", extensions: ["npk", "NPK"] }],
+  });
+  await importPaths(importSelectionPaths(paths));
+}
+
+async function importImg(): Promise<void> {
+  const paths = await open({
+    multiple: true,
+    filters: [{ name: "DNF IMG", extensions: ["img", "IMG"] }],
+  });
+  await importPaths(importSelectionPaths(paths));
+}
+
+async function attachDesktopImportEvents(): Promise<void> {
+  await listen<NpkImportProgress>("npk-import-progress", ({ payload }) => {
+    if (
+      !importBusy ||
+      normalizeNpkSourcePath(payload.path) !== normalizeNpkSourcePath(activeNpkImportPath)
+    ) return;
+    setImportProgress(
+      `解析 ${sourceFileName(payload.path)} · IMG ${payload.completed} / ${payload.total}`,
+      payload.completed,
+      payload.total,
+    );
+  });
+
+  await getCurrentWebview().onDragDropEvent(({ payload }) => {
+    const overlay = el("file-drop-overlay");
+    if (payload.type === "enter" || payload.type === "over") {
+      overlay.classList.remove("hidden");
+      return;
+    }
+    overlay.classList.add("hidden");
+    if (payload.type === "drop") void importPaths(payload.paths);
+  });
 }
 
 async function openProject(): Promise<void> {
@@ -1029,6 +1199,9 @@ function attachEvents(): void {
 }
 
 attachEvents();
+void attachDesktopImportEvents().catch((error) => {
+  setStatus(`文件拖放监听初始化失败：${String(error)}`, "error");
+});
 renderAll();
 setDirty(false);
 setStatus("空工作台；不会自动加载历史数据");
