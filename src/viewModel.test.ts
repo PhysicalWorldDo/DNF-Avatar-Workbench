@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import * as viewModelModule from "./viewModel.ts";
 import {
   addAssetToLibrary,
   addAssetToQueue,
@@ -18,6 +19,28 @@ import {
   wardrobeGroupOptions,
   type Asset,
 } from "./viewModel.ts";
+
+type ClickState = { key: string; at: number } | null;
+type ClickResult = { repeated: boolean; next: ClickState };
+type RegisterRepeatedClick = (
+  previous: ClickState,
+  key: string,
+  at: number,
+  threshold?: number,
+) => ClickResult;
+type PointerDragExceeded = (
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+  threshold?: number,
+) => boolean;
+type QueueDropPlacement = (
+  pointerY: number,
+  targetTop: number,
+  targetHeight: number,
+) => "before" | "after";
+type HasSupportedImportPaths = (paths: string[]) => boolean;
 
 const canvas = { width: 500, height: 500 };
 const coat: Asset = {
@@ -191,6 +214,70 @@ assert.deepEqual(
     unsupportedPaths: ["E:\\notes.txt"],
   },
 );
+
+{
+  const registerRepeatedClick = Reflect.get(
+    viewModelModule,
+    "registerRepeatedClick",
+  ) as RegisterRepeatedClick | undefined;
+  assert.equal(
+    typeof registerRepeatedClick,
+    "function",
+    "repeated asset clicks must survive resource-card DOM replacement",
+  );
+  if (registerRepeatedClick) {
+    const first = registerRepeatedClick(null, "asset:coat", 1_000);
+    assert.equal(first.repeated, false);
+    const second = registerRepeatedClick(first.next, "asset:coat", 1_350);
+    assert.equal(second.repeated, true);
+    assert.equal(second.next, null);
+    assert.equal(
+      registerRepeatedClick(first.next, "asset:hair", 1_350).repeated,
+      false,
+    );
+    assert.equal(
+      registerRepeatedClick(first.next, "asset:coat", 1_700).repeated,
+      false,
+    );
+  }
+}
+
+{
+  const pointerDragExceeded = Reflect.get(
+    viewModelModule,
+    "pointerDragExceeded",
+  ) as PointerDragExceeded | undefined;
+  const queueDropPlacement = Reflect.get(
+    viewModelModule,
+    "queueDropPlacement",
+  ) as QueueDropPlacement | undefined;
+  assert.equal(
+    typeof pointerDragExceeded,
+    "function",
+    "queue sorting must use pointer movement instead of HTML5 draggable",
+  );
+  assert.equal(typeof queueDropPlacement, "function");
+  if (pointerDragExceeded && queueDropPlacement) {
+    assert.equal(pointerDragExceeded(0, 0, 2, 2), false);
+    assert.equal(pointerDragExceeded(0, 0, 3, 4), true);
+    assert.equal(queueDropPlacement(119, 100, 40), "before");
+    assert.equal(queueDropPlacement(120, 100, 40), "after");
+  }
+}
+
+{
+  const hasSupportedImportPaths = Reflect.get(
+    viewModelModule,
+    "hasSupportedImportPaths",
+  ) as HasSupportedImportPaths | undefined;
+  assert.equal(typeof hasSupportedImportPaths, "function");
+  if (hasSupportedImportPaths) {
+    assert.equal(hasSupportedImportPaths(["E:\\packs\\avatar.npk"]), true);
+    assert.equal(hasSupportedImportPaths(["E:\\imgs\\coat.IMG"]), true);
+    assert.equal(hasSupportedImportPaths(["E:\\notes.txt"]), false);
+    assert.equal(hasSupportedImportPaths([]), false);
+  }
+}
 
 {
   const recipe = defaultDyeRecipe();
