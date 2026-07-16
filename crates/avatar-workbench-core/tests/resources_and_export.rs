@@ -5,7 +5,7 @@ use avatar_workbench_core::{
     load_asset_frame_page, FramePolicy, Project, QueueItem,
 };
 use dnf_assets::NpkEntryIndex;
-use dnflib::{Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
+use dnflib::{compiled_source_dir, Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
 
 fn sample_img_bytes() -> Vec<u8> {
     let mut builder = ImgBuilder::new().expect("IMG builder");
@@ -74,6 +74,15 @@ fn queue_item(asset_id: &str) -> QueueItem {
         frame_policy: FramePolicy::TransparentAfterEnd,
         dye: None,
     }
+}
+
+#[test]
+fn dnflib_is_compiled_from_the_latest_library_source() {
+    let normalized = compiled_source_dir().replace('\\', "/");
+    assert!(
+        normalized.ends_with("/DNFlibrary/dnflib"),
+        "unexpected dnflib source: {normalized}"
+    );
 }
 
 #[test]
