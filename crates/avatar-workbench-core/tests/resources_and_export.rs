@@ -1,10 +1,12 @@
 use std::fs;
+use std::io::Cursor;
 
 use avatar_workbench_core::{
     export_img_file, export_npk_file, inspect_asset_color_blocks, inspect_npk, inspect_npk_assets,
     inspect_npk_entry, inspect_standalone_img, load_asset_frame_page, FramePolicy, Project,
     QueueItem,
 };
+use base64::Engine as _;
 use dnf_assets::NpkEntryIndex;
 use dnflib::{compiled_source_dir, Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
 
@@ -88,6 +90,39 @@ fn transparent_img_bytes() -> Vec<u8> {
     builder.save_to_vec().expect("IMG bytes")
 }
 
+fn large_visible_img_bytes() -> Vec<u8> {
+    let width = 320_i32;
+    let height = 160_i32;
+    let pixels = vec![255; 320 * 160 * 4];
+    let mut builder = ImgBuilder::new().expect("IMG builder");
+    builder
+        .add_frame_rgba(
+            &pixels,
+            width,
+            height,
+            0,
+            0,
+            width,
+            height,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("large visible frame");
+    builder.save_to_vec().expect("IMG bytes")
+}
+
+fn thumbnail_dimensions(data_url: &str) -> (u32, u32) {
+    let encoded = data_url
+        .strip_prefix("data:image/png;base64,")
+        .expect("PNG data URL");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .expect("base64 thumbnail");
+    let decoder = png::Decoder::new(Cursor::new(bytes));
+    let reader = decoder.read_info().expect("PNG thumbnail");
+    (reader.info().width, reader.info().height)
+}
+
 fn positioned_img_bytes(canvas_width: i32, canvas_height: i32) -> Vec<u8> {
     fn push_i32(bytes: &mut Vec<u8>, value: i32) {
         bytes.extend_from_slice(&value.to_le_bytes());
@@ -168,6 +203,22 @@ fn thumbnail_uses_first_frame_with_visible_pixels() {
     let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
     assert_eq!(inspected.thumbnail_frame_index, Some(1));
     assert!(inspected.thumbnail_data_url.is_some());
+}
+
+#[test]
+fn eager_thumbnail_is_bounded_for_large_npk_batches() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("large.img");
+    fs::write(&img_path, large_visible_img_bytes()).expect("write IMG fixture");
+
+    let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
+    let dimensions = thumbnail_dimensions(
+        inspected
+            .thumbnail_data_url
+            .as_deref()
+            .expect("visible thumbnail"),
+    );
+    assert_eq!(dimensions, (96, 48));
 }
 
 #[test]
