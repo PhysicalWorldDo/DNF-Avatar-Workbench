@@ -5,6 +5,7 @@ import {
   addAssetToQueue,
   createEmptyProject,
   exportActionLabel,
+  groupBrowserItemsByNpk,
   moveQueueItem,
   removeQueueItem,
   updateQueueItem,
@@ -76,5 +77,37 @@ assert.deepEqual(
   ]),
   ["常用搭配", "测试方案"],
 );
+
+{
+  const grouped = groupBrowserItemsByNpk([
+    {
+      key: "first-a",
+      sourceType: "NPK" as const,
+      npkPath: "E:\\NPK\\first.npk",
+    },
+    {
+      key: "second-a",
+      sourceType: "NPK" as const,
+      npkPath: "E:\\NPK\\second.npk",
+    },
+    {
+      key: "first-b",
+      sourceType: "NPK" as const,
+      npkPath: "e:/npk/FIRST.npk",
+    },
+    {
+      key: "standalone",
+      sourceType: "IMG" as const,
+    },
+  ]);
+
+  assert.deepEqual(grouped.standaloneItems.map((item) => item.key), ["standalone"]);
+  assert.equal(grouped.npkGroups.length, 2);
+  assert.deepEqual(grouped.npkGroups[0].items.map((item) => item.key), [
+    "first-a",
+    "first-b",
+  ]);
+  assert.deepEqual(grouped.npkGroups[1].items.map((item) => item.key), ["second-a"]);
+}
 
 console.log("viewModel tests passed");

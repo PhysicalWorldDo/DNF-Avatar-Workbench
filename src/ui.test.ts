@@ -7,6 +7,7 @@ for (const text of [
   "DNF 时装拼合",
   "导入 NPK",
   "导入 IMG",
+  "NPK 默认收起",
   "拼合队列",
   "上方更靠前",
   "染色",
