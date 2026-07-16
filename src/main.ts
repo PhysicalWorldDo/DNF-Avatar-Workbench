@@ -12,10 +12,10 @@ import {
   exportActionLabel,
   frameRangeLabel,
   groupBrowserItemsByNpk,
-  moveQueueItem,
   normalizeNpkSourcePath,
   removeQueueItem,
   recomputeProjectCanvas,
+  reorderQueueItem,
   updateQueueItem,
   visibleFrameCount,
   wardrobeGroupOptions,
@@ -44,20 +44,6 @@ type NpkImportProgress = {
   path: string;
   completed: number;
   total: number;
-};
-type FramePage = {
-  totalFrames: number;
-  startIndex: number;
-  frames: Array<{
-    frameIndex: number;
-    width: number;
-    height: number;
-    x: number;
-    y: number;
-    canvasWidth: number;
-    canvasHeight: number;
-    dataUrl: string;
-  }>;
 };
 type PreviewPayload = {
   frameIndex: number;
@@ -121,6 +107,7 @@ let selectedWardrobeId = "";
 let wardrobeGroup = "all";
 let importBusy = false;
 let activeNpkImportPath = "";
+let draggedQueueId = "";
 const thumbnails = new Map<string, string>();
 const assetImportErrors = new Map<string, string>();
 
@@ -408,12 +395,6 @@ async function selectBrowserItem(key: string): Promise<void> {
   try {
     const asset = await ensureBrowserAsset(item);
     selectedAssetId = asset.id;
-    const page = await invoke<FramePage>("load_asset_frame_page", {
-      asset,
-      startIndex: 0,
-      count: 1,
-    });
-    if (page.frames[0]) thumbnails.set(asset.id, page.frames[0].dataUrl);
     setStatus(`已读取 ${asset.displayName}`);
   } catch (error) {
     setStatus(String(error), "error");
@@ -469,10 +450,10 @@ function renderQueue(): void {
     list.innerHTML = `<div class="empty-block"><div><strong>还没有拼合图层</strong><br>最终会扁平化为一个 IMG</div></div>`;
     return;
   }
-  list.innerHTML = project.queue.map((item, index) => {
+  list.innerHTML = project.queue.map((item) => {
     const asset = assetMap.get(item.assetId);
     return `
-      <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "hidden-layer"} ${blocked.has(item.instanceId) ? "blocked" : ""}" data-queue-id="${item.instanceId}">
+      <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "hidden-layer"} ${blocked.has(item.instanceId) ? "blocked" : ""}" data-queue-id="${item.instanceId}" draggable="${!item.locked}">
         <span class="drag-mark">⠿</span>
         <div>
           <div class="queue-name">${escapeHtml(asset?.displayName ?? "资源缺失")}</div>
@@ -482,11 +463,14 @@ function renderQueue(): void {
           <button data-queue-action="toggle" title="${item.visible ? "隐藏图层" : "显示图层"}">${item.visible ? "◉" : "○"}</button>
           <button data-queue-action="lock" title="${item.locked ? "解锁图层" : "锁定图层"}">${item.locked ? "🔒" : "🔓"}</button>
           <button data-queue-action="remove" ${item.locked ? "disabled" : ""} title="移除图层">×</button>
-          <button data-queue-action="up" ${index === 0 || item.locked || project.queue[index - 1]?.locked ? "disabled" : ""} title="向前移动">↑</button>
-          <button data-queue-action="down" ${index === project.queue.length - 1 || item.locked || project.queue[index + 1]?.locked ? "disabled" : ""} title="向后移动">↓</button>
         </div>
       </article>`;
   }).join("");
+}
+
+function clearQueueDragStyles(): void {
+  document.querySelectorAll<HTMLElement>(".queue-item.dragging, .queue-item.drop-before, .queue-item.drop-after")
+    .forEach((item) => item.classList.remove("dragging", "drop-before", "drop-after"));
 }
 
 function renderProperties(): void {
@@ -1011,6 +995,12 @@ function attachEvents(): void {
     const card = target.closest<HTMLElement>("[data-browser-key]");
     if (card) void selectBrowserItem(card.dataset.browserKey ?? "");
   });
+  el("asset-list").addEventListener("dblclick", (event) => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-browser-key]");
+    if (!card) return;
+    selectedBrowserKey = card.dataset.browserKey ?? "";
+    void addSelectedAsset();
+  });
   el("queue-list").addEventListener("click", (event) => {
     const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
     if (!node) return;
@@ -1022,11 +1012,59 @@ function attachEvents(): void {
     if (action === "toggle" && item) project = updateQueueItem(project, instanceId, { visible: !item.visible });
     else if (action === "lock" && item) project = updateQueueItem(project, instanceId, { locked: !item.locked });
     else if (action === "remove") project = removeQueueItem(project, instanceId);
-    else if (action === "up") project = moveQueueItem(project, instanceId, "up");
-    else if (action === "down") project = moveQueueItem(project, instanceId, "down");
     if (action && project !== before) setDirty();
     else if (action && item?.locked && action !== "toggle" && action !== "lock") toast("图层已锁定，请先解锁。");
     renderAll();
+  });
+  el("queue-list").addEventListener("dragstart", (event) => {
+    const target = event.target as HTMLElement;
+    const node = target.closest<HTMLElement>("[data-queue-id]");
+    const instanceId = node?.dataset.queueId ?? "";
+    const item = project.queue.find((entry) => entry.instanceId === instanceId);
+    if (!node || !item || item.locked || target.closest("button")) {
+      event.preventDefault();
+      return;
+    }
+    draggedQueueId = instanceId;
+    event.dataTransfer?.setData("text/plain", instanceId);
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+    node.classList.add("dragging");
+  });
+  el("queue-list").addEventListener("dragover", (event) => {
+    if (!draggedQueueId) return;
+    const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
+    if (!node || node.dataset.queueId === draggedQueueId) return;
+    event.preventDefault();
+    clearQueueDragStyles();
+    const bounds = node.getBoundingClientRect();
+    const placement = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
+    node.classList.add(placement === "before" ? "drop-before" : "drop-after");
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+  });
+  el("queue-list").addEventListener("drop", (event) => {
+    if (!draggedQueueId) return;
+    const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
+    const targetId = node?.dataset.queueId ?? "";
+    if (!node || !targetId || targetId === draggedQueueId) {
+      clearQueueDragStyles();
+      return;
+    }
+    event.preventDefault();
+    const placement = node.classList.contains("drop-after") ? "after" : "before";
+    const before = project;
+    project = reorderQueueItem(project, draggedQueueId, targetId, placement);
+    clearQueueDragStyles();
+    draggedQueueId = "";
+    if (project === before) {
+      toast("锁定图层不能被拖动或跨越。");
+      return;
+    }
+    setDirty();
+    renderAll();
+  });
+  el("queue-list").addEventListener("dragend", () => {
+    draggedQueueId = "";
+    clearQueueDragStyles();
   });
   el("clear-queue").addEventListener("click", () => {
     const removable = project.queue.filter((item) => !item.locked);

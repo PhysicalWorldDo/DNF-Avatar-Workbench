@@ -267,10 +267,17 @@ input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px 
 .queue-item.selected { border-color: rgba(78,215,232,.5); background: rgba(78,215,232,.08); box-shadow: inset 3px 0 var(--primary); }
 .queue-item.hidden-layer { opacity: .45; }
 .queue-item.blocked { border-color: rgba(255,113,133,.45); }
-.drag-mark { color: #65748a; font-size: 17px; }
+.queue-item[draggable="true"] { cursor: grab; }
+.queue-item[draggable="true"]:active { cursor: grabbing; }
+.queue-item[draggable="false"] { cursor: default; }
+.queue-item.dragging { opacity: .3; }
+.queue-item.drop-before { box-shadow: inset 0 3px var(--primary); }
+.queue-item.drop-after { box-shadow: inset 0 -3px var(--primary); }
+.drag-mark { color: #65748a; font-size: 17px; cursor: grab; }
+.queue-item[draggable="false"] .drag-mark { opacity: .35; cursor: not-allowed; }
 .queue-name { overflow: hidden; font-size: 11.5px; font-weight: 680; text-overflow: ellipsis; white-space: nowrap; }
 .queue-meta { margin-top: 3px; color: var(--muted); font-size: 9.5px; }
-.queue-actions { display: grid; grid-template-columns: repeat(2,26px); gap: 3px; }
+.queue-actions { display: grid; grid-template-columns: repeat(3,26px); gap: 3px; }
 .queue-actions button { min-height: 25px; padding: 0; font-size: 10px; }
 .properties { border-top: 1px solid var(--line-soft); }
 .properties > header { display: flex; justify-content: space-between; padding: 10px 12px 7px; color: var(--muted); font-size: 11px; }

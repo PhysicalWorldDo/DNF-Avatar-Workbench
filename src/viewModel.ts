@@ -165,6 +165,29 @@ export function moveQueueItem(
   return { ...project, queue };
 }
 
+export function reorderQueueItem(
+  project: Project,
+  draggedId: string,
+  targetId: string,
+  placement: "before" | "after",
+): Project {
+  const sourceIndex = project.queue.findIndex((item) => item.instanceId === draggedId);
+  const targetIndex = project.queue.findIndex((item) => item.instanceId === targetId);
+  if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return project;
+
+  const first = Math.min(sourceIndex, targetIndex);
+  const last = Math.max(sourceIndex, targetIndex);
+  if (project.queue.slice(first, last + 1).some((item) => item.locked)) return project;
+
+  const queue = [...project.queue];
+  const [dragged] = queue.splice(sourceIndex, 1);
+  const remainingTargetIndex = queue.findIndex((item) => item.instanceId === targetId);
+  const insertIndex = remainingTargetIndex + (placement === "after" ? 1 : 0);
+  queue.splice(insertIndex, 0, dragged);
+  if (queue.every((item, index) => item === project.queue[index])) return project;
+  return { ...project, queue };
+}
+
 export function removeQueueItem(project: Project, instanceId: string): Project {
   const item = project.queue.find((entry) => entry.instanceId === instanceId);
   if (!item || item.locked) return project;
