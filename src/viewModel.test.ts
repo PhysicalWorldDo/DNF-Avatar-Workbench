@@ -6,6 +6,8 @@ import {
   createEmptyProject,
   exportActionLabel,
   moveQueueItem,
+  removeQueueItem,
+  updateQueueItem,
   type Asset,
 } from "./viewModel.ts";
 
@@ -48,8 +50,21 @@ const coat: Asset = {
   assert.deepEqual(project.queue.map((item) => item.assetId), ["coat", "hair"]);
 }
 
+{
+  let project = addAssetToLibrary(createEmptyProject(), coat);
+  project = addAssetToQueue(project, "coat");
+  const instanceId = project.queue[0].instanceId;
+  project = updateQueueItem(project, instanceId, { locked: true });
+
+  assert.equal(updateQueueItem(project, instanceId, { offsetX: 12 }), project);
+  assert.equal(removeQueueItem(project, instanceId), project);
+
+  project = updateQueueItem(project, instanceId, { locked: false });
+  assert.equal(project.queue[0].locked, false);
+  assert.equal(removeQueueItem(project, instanceId).queue.length, 0);
+}
+
 assert.equal(exportActionLabel("img"), "导出一个 IMG");
 assert.equal(exportActionLabel("npk"), "导出单 IMG NPK");
 
 console.log("viewModel tests passed");
-
