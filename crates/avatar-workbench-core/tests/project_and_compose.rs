@@ -51,6 +51,54 @@ fn new_project_is_empty_and_plain_json_round_trips() {
 }
 
 #[test]
+fn npk_source_fields_are_camel_case_and_legacy_snake_case_still_opens() {
+    let canvas = CanvasSize {
+        width: 500,
+        height: 500,
+    };
+    let mut project = Project::new("NPK JSON");
+    project.assets.push(Asset {
+        id: "coat".into(),
+        display_name: "coat.img".into(),
+        logical_path: "sprite/avatar/coat.img".into(),
+        slot: "上衣".into(),
+        kind: SourceKind::NpkEntry {
+            npk_path: r"E:\avatar.npk".into(),
+            entry_index: 12,
+            logical_path: "sprite/avatar/coat.img".into(),
+        },
+        frame_count: 180,
+        canvas,
+        version: 2,
+    });
+
+    let json = project.to_json().expect("serialize NPK project");
+    assert!(json.contains("\"npkPath\""));
+    assert!(json.contains("\"entryIndex\""));
+    assert!(json.contains("\"logicalPath\""));
+    assert!(!json.contains("\"npk_path\""));
+
+    let mut legacy_value: serde_json::Value =
+        serde_json::from_str(&json).expect("parse project JSON value");
+    let kind = legacy_value["assets"][0]["kind"]
+        .as_object_mut()
+        .expect("NPK kind object");
+    for (camel, snake) in [
+        ("npkPath", "npk_path"),
+        ("entryIndex", "entry_index"),
+        ("logicalPath", "logical_path"),
+    ] {
+        let value = kind.remove(camel).expect("camelCase source field");
+        kind.insert(snake.into(), value);
+    }
+    let legacy_json = serde_json::to_string(&legacy_value).expect("legacy project JSON");
+    assert_eq!(
+        Project::from_json(&legacy_json).expect("open legacy snake_case project"),
+        project
+    );
+}
+
+#[test]
 fn queue_first_item_is_front_and_short_sources_become_transparent() {
     let canvas = CanvasSize {
         width: 2,
