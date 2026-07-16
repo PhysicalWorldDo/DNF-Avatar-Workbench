@@ -14,7 +14,10 @@ import {
   exportActionLabel,
   frameRangeLabel,
   groupBrowserItemsByNpk,
+  hasSupportedImportPaths,
   normalizeNpkSourcePath,
+  pointerDragExceeded,
+  queueDropPlacement,
   removeQueueItem,
   recomputeProjectCanvas,
   reorderQueueItem,
@@ -89,6 +92,15 @@ type BrowserItem = {
   entryIndex?: number;
 };
 type DyeScope = "all" | "img";
+type QueuePointerDrag = {
+  pointerId: number;
+  draggedId: string;
+  startX: number;
+  startY: number;
+  active: boolean;
+  targetId: string;
+  placement: "before" | "after";
+};
 
 const root = document.querySelector<HTMLDivElement>("#app");
 if (!root) throw new Error("missing #app");
@@ -125,7 +137,9 @@ let selectedWardrobeId = "";
 let wardrobeGroup = "all";
 let importBusy = false;
 let activeNpkImportPath = "";
-let draggedQueueId = "";
+let desktopFileDragActive = false;
+let queuePointerDrag: QueuePointerDrag | null = null;
+let suppressQueueClick = false;
 const thumbnails = new Map<string, string>();
 const assetImportErrors = new Map<string, string>();
 
@@ -497,7 +511,7 @@ function renderQueue(): void {
   list.innerHTML = project.queue.map((item) => {
     const asset = assetMap.get(item.assetId);
     return `
-      <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "hidden-layer"} ${blocked.has(item.instanceId) ? "blocked" : ""}" data-queue-id="${item.instanceId}" draggable="${!item.locked}">
+      <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "hidden-layer"} ${blocked.has(item.instanceId) ? "blocked" : ""} ${item.locked ? "locked" : ""}" data-queue-id="${item.instanceId}">
         <span class="drag-mark">⠿</span>
         <div>
           <div class="queue-name">${escapeHtml(asset?.displayName ?? "资源缺失")}</div>
@@ -515,6 +529,41 @@ function renderQueue(): void {
 function clearQueueDragStyles(): void {
   document.querySelectorAll<HTMLElement>(".queue-item.dragging, .queue-item.drop-before, .queue-item.drop-after")
     .forEach((item) => item.classList.remove("dragging", "drop-before", "drop-after"));
+}
+
+function queueNodeById(instanceId: string): HTMLElement | null {
+  return [...el("queue-list").querySelectorAll<HTMLElement>("[data-queue-id]")]
+    .find((item) => item.dataset.queueId === instanceId) ?? null;
+}
+
+function updateQueuePointerFeedback(clientX: number, clientY: number): void {
+  const drag = queuePointerDrag;
+  if (!drag?.active) return;
+  clearQueueDragStyles();
+  queueNodeById(drag.draggedId)?.classList.add("dragging");
+  drag.targetId = "";
+
+  const target = document.elementFromPoint(clientX, clientY)
+    ?.closest<HTMLElement>("[data-queue-id]") ?? null;
+  if (
+    !target ||
+    !el("queue-list").contains(target) ||
+    target.dataset.queueId === drag.draggedId
+  ) return;
+
+  const bounds = target.getBoundingClientRect();
+  drag.targetId = target.dataset.queueId ?? "";
+  drag.placement = queueDropPlacement(clientY, bounds.top, bounds.height);
+  target.classList.add(drag.placement === "before" ? "drop-before" : "drop-after");
+}
+
+function releaseQueuePointerDrag(list: HTMLElement): void {
+  const drag = queuePointerDrag;
+  queuePointerDrag = null;
+  clearQueueDragStyles();
+  if (drag && list.hasPointerCapture(drag.pointerId)) {
+    list.releasePointerCapture(drag.pointerId);
+  }
 }
 
 function renderProperties(): void {
@@ -1167,12 +1216,20 @@ async function attachDesktopImportEvents(): Promise<void> {
 
   await getCurrentWebview().onDragDropEvent(({ payload }) => {
     const overlay = el("file-drop-overlay");
-    if (payload.type === "enter" || payload.type === "over") {
-      overlay.classList.remove("hidden");
+    if (payload.type === "enter") {
+      desktopFileDragActive = hasSupportedImportPaths(payload.paths);
+      overlay.classList.toggle("hidden", !desktopFileDragActive);
       return;
     }
+    if (payload.type === "over") {
+      overlay.classList.toggle("hidden", !desktopFileDragActive);
+      return;
+    }
+    desktopFileDragActive = false;
     overlay.classList.add("hidden");
-    if (payload.type === "drop") void importPaths(payload.paths);
+    if (payload.type === "drop" && hasSupportedImportPaths(payload.paths)) {
+      void importPaths(payload.paths);
+    }
   });
 }
 
@@ -1318,6 +1375,10 @@ function attachEvents(): void {
     void addSelectedAsset();
   });
   el("queue-list").addEventListener("click", (event) => {
+    if (suppressQueueClick) {
+      suppressQueueClick = false;
+      return;
+    }
     const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
     if (!node) return;
     const instanceId = node.dataset.queueId ?? "";
@@ -1332,54 +1393,78 @@ function attachEvents(): void {
     else if (action && item?.locked && action !== "toggle" && action !== "lock") toast("图层已锁定，请先解锁。");
     renderAll();
   });
-  el("queue-list").addEventListener("dragstart", (event) => {
+  el("queue-list").addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
     const target = event.target as HTMLElement;
     const node = target.closest<HTMLElement>("[data-queue-id]");
     const instanceId = node?.dataset.queueId ?? "";
     const item = project.queue.find((entry) => entry.instanceId === instanceId);
-    if (!node || !item || item.locked || target.closest("button")) {
-      event.preventDefault();
-      return;
-    }
-    draggedQueueId = instanceId;
-    event.dataTransfer?.setData("text/plain", instanceId);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-    node.classList.add("dragging");
+    if (!node || !item || item.locked || target.closest("button")) return;
+    queuePointerDrag = {
+      pointerId: event.pointerId,
+      draggedId: instanceId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      targetId: "",
+      placement: "before",
+    };
+    el("queue-list").setPointerCapture(event.pointerId);
   });
-  el("queue-list").addEventListener("dragover", (event) => {
-    if (!draggedQueueId) return;
-    const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
-    if (!node || node.dataset.queueId === draggedQueueId) return;
-    event.preventDefault();
-    clearQueueDragStyles();
-    const bounds = node.getBoundingClientRect();
-    const placement = event.clientY < bounds.top + bounds.height / 2 ? "before" : "after";
-    node.classList.add(placement === "before" ? "drop-before" : "drop-after");
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-  });
-  el("queue-list").addEventListener("drop", (event) => {
-    if (!draggedQueueId) return;
-    const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
-    const targetId = node?.dataset.queueId ?? "";
-    if (!node || !targetId || targetId === draggedQueueId) {
-      clearQueueDragStyles();
-      return;
+  el("queue-list").addEventListener("pointermove", (event) => {
+    const drag = queuePointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active) {
+      if (!pointerDragExceeded(
+        drag.startX,
+        drag.startY,
+        event.clientX,
+        event.clientY,
+      )) return;
+      drag.active = true;
+      suppressQueueClick = true;
+      el("file-drop-overlay").classList.add("hidden");
     }
     event.preventDefault();
-    const placement = node.classList.contains("drop-after") ? "after" : "before";
+    updateQueuePointerFeedback(event.clientX, event.clientY);
+  });
+  el("queue-list").addEventListener("pointerup", (event) => {
+    const drag = queuePointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const list = el("queue-list");
+    if (!drag.active) {
+      releaseQueuePointerDrag(list);
+      return;
+    }
+    event.preventDefault();
+    updateQueuePointerFeedback(event.clientX, event.clientY);
+    const targetId = drag.targetId;
+    const placement = drag.placement;
     const before = project;
-    project = reorderQueueItem(project, draggedQueueId, targetId, placement);
-    clearQueueDragStyles();
-    draggedQueueId = "";
-    if (project === before) {
+    if (targetId) {
+      project = reorderQueueItem(project, drag.draggedId, targetId, placement);
+    }
+    releaseQueuePointerDrag(list);
+    window.setTimeout(() => {
+      suppressQueueClick = false;
+    }, 0);
+    if (targetId && project === before) {
       toast("锁定图层不能被拖动或跨越。");
       return;
     }
-    setDirty();
-    renderAll();
+    if (project !== before) {
+      setDirty();
+      renderAll();
+    }
   });
-  el("queue-list").addEventListener("dragend", () => {
-    draggedQueueId = "";
+  el("queue-list").addEventListener("pointercancel", (event) => {
+    if (queuePointerDrag?.pointerId !== event.pointerId) return;
+    releaseQueuePointerDrag(el("queue-list"));
+    suppressQueueClick = false;
+  });
+  el("queue-list").addEventListener("lostpointercapture", () => {
+    if (!queuePointerDrag) return;
+    queuePointerDrag = null;
     clearQueueDragStyles();
   });
   el("clear-queue").addEventListener("click", () => {
