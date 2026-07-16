@@ -2,7 +2,7 @@ use std::fs;
 
 use avatar_workbench_core::{
     export_img_file, export_npk_file, inspect_npk, inspect_npk_entry, inspect_standalone_img,
-    FramePolicy, Project, QueueItem,
+    load_asset_frame_page, FramePolicy, Project, QueueItem,
 };
 use dnf_assets::NpkEntryIndex;
 use dnflib::{Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
@@ -38,6 +38,30 @@ fn sample_img_bytes() -> Vec<u8> {
     builder.save_to_vec().expect("IMG bytes")
 }
 
+fn missing_canvas_img_bytes() -> Vec<u8> {
+    fn push_i32(bytes: &mut Vec<u8>, value: i32) {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"Neople Img File\0");
+    push_i32(&mut bytes, 36);
+    push_i32(&mut bytes, 0);
+    push_i32(&mut bytes, 2);
+    push_i32(&mut bytes, 1);
+    push_i32(&mut bytes, 0x0e);
+    push_i32(&mut bytes, 0x05);
+    push_i32(&mut bytes, 2);
+    push_i32(&mut bytes, 1);
+    push_i32(&mut bytes, 4);
+    push_i32(&mut bytes, 5);
+    push_i32(&mut bytes, 7);
+    push_i32(&mut bytes, 0);
+    push_i32(&mut bytes, 0);
+    bytes.extend_from_slice(&[0xff, 0xff, 0x00, 0x00]);
+    bytes
+}
+
 fn queue_item(asset_id: &str) -> QueueItem {
     QueueItem {
         instance_id: "instance-1".into(),
@@ -67,6 +91,22 @@ fn standalone_img_can_be_inspected_without_bundled_data() {
     assert!(inspected
         .thumbnail_data_url
         .starts_with("data:image/png;base64,"));
+}
+
+#[test]
+fn missing_declared_canvas_is_inferred_from_frame_geometry() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("missing-canvas.img");
+    fs::write(&img_path, missing_canvas_img_bytes()).expect("write IMG fixture");
+
+    let inspected = inspect_standalone_img(&img_path).expect("inspect IMG without declared canvas");
+    assert_eq!(inspected.asset.canvas.width, 7);
+    assert_eq!(inspected.asset.canvas.height, 8);
+
+    let page =
+        load_asset_frame_page(&inspected.asset, 0, 1).expect("preview inferred-canvas frame");
+    assert_eq!(page.frames[0].canvas_width, 7);
+    assert_eq!(page.frames[0].canvas_height, 8);
 }
 
 #[test]
