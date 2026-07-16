@@ -102,32 +102,118 @@ export function renderAppShell(): string {
 
         <section class="page" data-page-panel="dye">
           <div class="dye-grid">
-            <aside class="panel">
-              <header class="panel-head"><div><strong>染色目标</strong><small>全部 / 部位 / IMG</small></div></header>
+            <aside class="panel dye-scope-panel">
+              <header class="panel-head"><div><strong>染色范围</strong><small>全部 / IMG</small></div></header>
               <div class="scope-tabs">
                 <button class="active" data-dye-scope="all">全部</button>
-                <button data-dye-scope="slot">部位</button>
                 <button data-dye-scope="img">IMG</button>
               </div>
+              <div class="dye-scope-hint">“全部”统一处理可编辑图层；“IMG”可进一步精确处理色块。</div>
               <div id="dye-target-list" class="dye-target-list"></div>
             </aside>
             <section class="panel dye-preview-panel">
-              <header class="panel-head"><div><strong>染色结果预览</strong><small>颜色在拼合前应用并烘焙</small></div></header>
-              <div class="preview-stage">
-                <div class="checkerboard preview-canvas">
-                  <img id="dye-preview-image" alt="染色结果">
-                  <div id="dye-preview-empty" class="preview-empty"><strong>请选择染色目标</strong></div>
+              <header class="panel-head"><div><strong>原图 / 染色后</strong><small>中间竖线分隔，同帧同步预览</small></div></header>
+              <div class="dye-preview-stage">
+                <div class="dye-preview-comparison">
+                  <figure class="dye-preview-side">
+                    <figcaption>原图</figcaption>
+                    <div class="checkerboard dye-preview-canvas">
+                      <img id="dye-original-image" alt="原图">
+                    </div>
+                  </figure>
+                  <div id="dye-preview-divider" class="dye-preview-divider" aria-hidden="true"></div>
+                  <figure class="dye-preview-side">
+                    <figcaption>染色后</figcaption>
+                    <div class="checkerboard dye-preview-canvas">
+                      <img id="dye-result-image" alt="染色后">
+                    </div>
+                  </figure>
+                  <div id="dye-preview-empty" class="preview-empty dye-preview-empty">
+                    <strong>请选择可染色的 IMG</strong>
+                    <span>修改参数只会更新预览，点击“应用染色”后才写入项目。</span>
+                  </div>
                 </div>
               </div>
+              <footer class="dye-frame-controls">
+                <button id="dye-previous-frame">‹</button>
+                <input id="dye-frame-slider" type="range" min="0" max="0" value="0">
+                <output id="dye-frame-readout">0 / 0</output>
+                <button id="dye-next-frame">›</button>
+              </footer>
             </section>
             <aside class="panel dye-controls">
-              <header class="panel-head"><div><strong>颜色与强度</strong><small>Alpha 始终锁定</small></div></header>
-              <div class="control-stack">
-                <label>目标颜色<input id="dye-color" type="color" value="#8b67e8"></label>
-                <label>强度<input id="dye-strength" type="range" min="0" max="100" value="72"><output id="dye-strength-value">72%</output></label>
+              <header class="panel-head"><div><strong>染色方案</strong><small>预设染色 / 自定义染色</small></div></header>
+              <div class="dye-control-scroll">
+                <section class="dye-control-section">
+                  <div class="dye-section-heading"><strong>预设染色方案</strong><span>快速套用</span></div>
+                  <div id="dye-preset-grid" class="dye-preset-grid">
+                    <button class="dye-preset original" data-dye-preset="original"><i></i><span>原色</span></button>
+                    <button class="dye-preset" data-dye-preset="ember" data-rgb="220,55,45" style="--preset:#dc372d"><i></i><span>赤焰</span></button>
+                    <button class="dye-preset" data-dye-preset="ocean" data-rgb="45,125,230" style="--preset:#2d7de6"><i></i><span>海蓝</span></button>
+                    <button class="dye-preset" data-dye-preset="jade" data-rgb="35,190,125" style="--preset:#23be7d"><i></i><span>翡翠</span></button>
+                    <button class="dye-preset" data-dye-preset="violet" data-rgb="145,90,225" style="--preset:#915ae1"><i></i><span>紫晶</span></button>
+                    <button class="dye-preset" data-dye-preset="gold" data-rgb="225,165,45" style="--preset:#e1a52d"><i></i><span>鎏金</span></button>
+                    <button class="dye-preset" data-dye-preset="obsidian" data-rgb="38,42,52" style="--preset:#262a34"><i></i><span>黑曜</span></button>
+                    <button class="dye-preset" data-dye-preset="silver" data-rgb="205,215,225" style="--preset:#cdd7e1"><i></i><span>银白</span></button>
+                  </div>
+                </section>
+
+                <section id="dye-custom-controls" class="dye-control-section dye-custom-controls">
+                  <div class="dye-section-heading"><strong>自定义染色</strong><span>参考时装工作室参数</span></div>
+                  <label>目标颜色<input id="dye-color" type="color" value="#2dd4bf"></label>
+                  <label>染色强度
+                    <input id="dye-strength" type="range" min="0" max="100" value="100">
+                    <output id="dye-strength-value">100%</output>
+                  </label>
+                  <label>亮度
+                    <input id="dye-brightness" type="range" min="-100" max="100" value="0">
+                    <output id="dye-brightness-value">0</output>
+                  </label>
+                  <label>色相
+                    <input id="dye-hue" type="range" min="-180" max="180" value="0">
+                    <output id="dye-hue-value">0°</output>
+                  </label>
+                  <label>饱和度
+                    <input id="dye-saturation" type="range" min="-100" max="100" value="0">
+                    <output id="dye-saturation-value">0</output>
+                  </label>
+                  <label>明度
+                    <input id="dye-lightness" type="range" min="-100" max="100" value="0">
+                    <output id="dye-lightness-value">0</output>
+                  </label>
+                  <label>对比度
+                    <input id="dye-contrast" type="range" min="-100" max="100" value="0">
+                    <output id="dye-contrast-value">0</output>
+                  </label>
+                  <label class="dye-checkbox"><input id="dye-preserve-luminance" type="checkbox" checked> 保留原图明暗层次</label>
+                </section>
+
+                <section id="dye-exact-section" class="dye-control-section hidden">
+                  <div class="dye-section-heading"><strong>精确处理色块</strong><span>仅 IMG 模式</span></div>
+                  <div id="dye-color-block-list" class="dye-color-block-list"></div>
+                  <div id="dye-block-editor" class="dye-block-editor hidden">
+                    <div class="dye-block-source">
+                      <i id="dye-block-source-swatch"></i>
+                      <div><span>原始 RGBA</span><code id="dye-block-source-value">-</code></div>
+                    </div>
+                    <label>替换颜色<input id="dye-block-color" type="color" value="#000000"></label>
+                    <label>透明度 Alpha
+                      <input id="dye-block-alpha" type="range" min="0" max="255" value="255">
+                      <output id="dye-block-alpha-value">255</output>
+                    </label>
+                    <div class="dye-block-actions">
+                      <button id="dye-block-transparent" class="danger">设为透明</button>
+                      <button id="dye-block-restore">恢复此色块</button>
+                    </div>
+                    <small>色块不会从列表删除；Alpha 设为 0 即以透明方式处理。</small>
+                  </div>
+                </section>
+
                 <div id="dye-effect-summary" class="callout">当前没有可染色目标</div>
-                <button id="apply-dye" class="purple">应用到当前范围</button>
-                <button id="reset-dye">恢复当前范围原色</button>
+                <div class="dye-apply-actions">
+                  <button id="apply-dye" class="purple">应用染色</button>
+                  <button id="reset-dye">恢复当前范围原色</button>
+                </div>
               </div>
             </aside>
           </div>
