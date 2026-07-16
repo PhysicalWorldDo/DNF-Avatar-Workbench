@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 const DYE_COLOR_BLOCK_LIMIT: usize = 512;
+const THUMBNAIL_MAX_DIMENSION: u32 = 96;
 
 #[derive(Debug, Error)]
 pub enum WorkbenchError {
@@ -1020,7 +1021,7 @@ fn inspect_image(
         if !frame.pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
             continue;
         }
-        let png = encode_png(frame.width, frame.height, &frame.pixels)?;
+        let png = encode_thumbnail_png(frame.width, frame.height, &frame.pixels)?;
         thumbnail_data_url = Some(format!(
             "data:image/png;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(png)
@@ -1367,6 +1368,52 @@ fn encode_png(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, Workben
             .map_err(|error| WorkbenchError::Verification(error.to_string()))?;
     }
     Ok(bytes)
+}
+
+fn encode_thumbnail_png(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, WorkbenchError> {
+    let source_width = usize::try_from(width).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let source_height = usize::try_from(height).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let expected_bytes = source_width
+        .checked_mul(source_height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(WorkbenchError::SizeOverflow)?;
+    if pixels.len() != expected_bytes {
+        return Err(WorkbenchError::InvalidSourcePixels);
+    }
+
+    let max_dimension = width.max(height);
+    if max_dimension <= THUMBNAIL_MAX_DIMENSION {
+        return encode_png(width, height, pixels);
+    }
+
+    let thumbnail_width = ((u64::from(width) * u64::from(THUMBNAIL_MAX_DIMENSION))
+        / u64::from(max_dimension))
+    .max(1) as u32;
+    let thumbnail_height = ((u64::from(height) * u64::from(THUMBNAIL_MAX_DIMENSION))
+        / u64::from(max_dimension))
+    .max(1) as u32;
+    let target_width =
+        usize::try_from(thumbnail_width).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let target_height =
+        usize::try_from(thumbnail_height).map_err(|_| WorkbenchError::SizeOverflow)?;
+    let target_bytes = target_width
+        .checked_mul(target_height)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or(WorkbenchError::SizeOverflow)?;
+    let mut thumbnail = vec![0_u8; target_bytes];
+
+    for target_y in 0..target_height {
+        let source_y = target_y * source_height / target_height;
+        for target_x in 0..target_width {
+            let source_x = target_x * source_width / target_width;
+            let source_offset = (source_y * source_width + source_x) * 4;
+            let target_offset = (target_y * target_width + target_x) * 4;
+            thumbnail[target_offset..target_offset + 4]
+                .copy_from_slice(&pixels[source_offset..source_offset + 4]);
+        }
+    }
+
+    encode_png(thumbnail_width, thumbnail_height, &thumbnail)
 }
 
 fn decode_entry_name(raw: &[u8]) -> String {
