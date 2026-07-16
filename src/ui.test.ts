@@ -32,6 +32,12 @@ assert.ok(mainSource.includes('addEventListener("dblclick"'));
 assert.ok(mainSource.includes('draggable="${!item.locked}"'));
 assert.ok(!mainSource.includes('data-queue-action="up"'));
 assert.ok(!mainSource.includes('data-queue-action="down"'));
+assert.ok(mainSource.includes("thumbnails.clear();"));
+assert.ok(mainSource.includes("assetImportErrors.clear();"));
+assert.ok(
+  (mainSource.match(/resetSourceSessionState\(\);/g) ?? []).length >= 3,
+  "new/open/wardrobe restore must discard source-session caches",
+);
 assert.ok(
   stylesSource.includes("grid-template-columns: 240px minmax(500px,1fr) 330px"),
   "dye workspace must fit the supported 1120px minimum window width",
