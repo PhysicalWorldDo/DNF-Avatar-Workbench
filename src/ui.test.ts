@@ -25,6 +25,8 @@ for (const text of [
 
 assert.equal((html.match(/data-import="npk"/g) ?? []).length, 1);
 assert.equal((html.match(/data-import="img"/g) ?? []).length, 1);
+assert.ok(html.includes('id="auto-arrange-queue"'));
+assert.ok(html.includes("\u81ea\u52a8\u62fc\u5408"));
 assert.ok(html.includes('id="import-progress"'));
 assert.ok(html.includes('id="file-drop-overlay"'));
 assert.ok(html.includes("拖入一个或多个 NPK / IMG"));

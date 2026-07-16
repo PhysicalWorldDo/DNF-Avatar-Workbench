@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import * as viewModelModule from "./viewModel.ts";
 import {
@@ -18,6 +19,8 @@ import {
   updateQueueItem,
   wardrobeGroupOptions,
   type Asset,
+  type Project,
+  type QueueItem,
 } from "./viewModel.ts";
 
 type ClickState = { key: string; at: number } | null;
@@ -41,6 +44,21 @@ type QueueDropPlacement = (
   targetHeight: number,
 ) => "before" | "after";
 type HasSupportedImportPaths = (paths: string[]) => boolean;
+type FashionLayerMatch = {
+  tag: string;
+  values: readonly number[];
+  order: number;
+  maskNumber: number | null;
+  familyPath: string;
+};
+type ResolveFashionLayer = (path: string) => FashionLayerMatch | null;
+type AutoArrangeFashionQueue = (project: Project) => {
+  project: Project;
+  recognizedCount: number;
+  unrecognizedCount: number;
+  lockedCount: number;
+  changed: boolean;
+};
 
 const canvas = { width: 500, height: 500 };
 const coat: Asset = {
@@ -293,6 +311,145 @@ assert.deepEqual(
     source: [10, 20, 30, 255],
     target: [80, 70, 60, 0],
   }]);
+}
+
+{
+  const fashionLayerOrder = Reflect.get(
+    viewModelModule,
+    "FASHION_LAYER_ORDER",
+  ) as Readonly<Record<string, readonly number[]>> | undefined;
+  const resolveFashionLayer = Reflect.get(
+    viewModelModule,
+    "resolveFashionLayer",
+  ) as ResolveFashionLayer | undefined;
+  assert.ok(fashionLayerOrder, "the confirmed TXT layer table must be bundled");
+  assert.equal(typeof resolveFashionLayer, "function");
+
+  if (fashionLayerOrder && resolveFashionLayer) {
+    const source = readFileSync(
+      new URL("../docs/dnf_avatar_fashion_layer_order_2026-07-09.txt", import.meta.url),
+      "utf8",
+    );
+    const expected = Object.fromEntries(
+      [...source.matchAll(/^\[([^\]]+)\] = ([^\r\n]+)$/gm)].map((match) => [
+        match[1],
+        match[2].split(",").map((value) => Number(value.trim())),
+      ]),
+    );
+    assert.deepEqual(fashionLayerOrder, expected);
+    assert.equal(Object.keys(fashionLayerOrder).length, 127);
+    assert.ok(!Object.keys(fashionLayerOrder).some((tag) =>
+      tag.startsWith("cinematic_character_layer_")));
+
+    assert.deepEqual(
+      resolveFashionLayer("Character/swordman/Equipment/Avatar/coat/sm_coat5300a_mask2.img"),
+      {
+        tag: "coat_a",
+        values: [1800, 1899],
+        order: 1899,
+        maskNumber: 2,
+        familyPath: "character/swordman/equipment/avatar/coat/sm_coat5300a.img",
+      },
+    );
+    assert.equal(
+      resolveFashionLayer("Character/swordman/Equipment/Avatar/belt/sm_belt0400c1.img")?.tag,
+      "belt_c1",
+    );
+    assert.equal(
+      resolveFashionLayer("Character/gunner/Equipment/Avatar/hair/gn_hair3300d.img")?.order,
+      400,
+    );
+    assert.equal(
+      resolveFashionLayer("Character/swordman/Equipment/Weapon/katana/sm_katana0000b.img")?.tag,
+      "katanab",
+    );
+    assert.equal(resolveFashionLayer("sprite/effect/not-an-avatar.img"), null);
+  }
+}
+
+{
+  const autoArrangeFashionQueue = Reflect.get(
+    viewModelModule,
+    "autoArrangeFashionQueue",
+  ) as AutoArrangeFashionQueue | undefined;
+  assert.equal(
+    typeof autoArrangeFashionQueue,
+    "function",
+    "automatic compose must reorder the current queue only",
+  );
+  if (autoArrangeFashionQueue) {
+    const makeAsset = (id: string, path: string): Asset => ({
+      ...coat,
+      id,
+      displayName: path.split("/").pop() ?? path,
+      logicalPath: path,
+      kind: { type: "standaloneImg", path: `E:\\avatar\\${path.split("/").pop()}` },
+    });
+    const assets = [
+      makeAsset("unknown", "sprite/effect/not-an-avatar.img"),
+      makeAsset("coat-base", "Character/swordman/Equipment/Avatar/coat/sm_coat5300a.img"),
+      makeAsset("cap", "Character/swordman/Equipment/Avatar/cap/sm_cap1000a.img"),
+      makeAsset("coat-mask1", "Character/swordman/Equipment/Avatar/coat/sm_coat5300a_mask1.img"),
+      makeAsset("shoes", "Character/swordman/Equipment/Avatar/shoes/sm_shoes1000b.img"),
+      makeAsset("coat-mask2", "Character/swordman/Equipment/Avatar/coat/sm_coat5300a_mask2.img"),
+      makeAsset("hair", "Character/swordman/Equipment/Avatar/hair/sm_hair1000a.img"),
+    ];
+    const makeQueueItem = (assetId: string): QueueItem => ({
+      instanceId: `queue-${assetId}`,
+      assetId,
+      visible: true,
+      locked: false,
+      slot: "test",
+      offsetX: assetId === "hair" ? 7 : 0,
+      offsetY: 0,
+      framePolicy: "transparentAfterEnd",
+      dye: assetId === "hair" ? defaultDyeRecipe() : null,
+    });
+    const queue = [
+      "unknown",
+      "coat-base",
+      "cap",
+      "coat-mask1",
+      "shoes",
+      "coat-mask2",
+      "hair",
+    ].map(makeQueueItem);
+    const project: Project = {
+      ...createEmptyProject(),
+      assets,
+      queue,
+      canvas,
+    };
+
+    const result = autoArrangeFashionQueue(project);
+    assert.deepEqual(
+      result.project.queue.map((item) => item.assetId),
+      ["cap", "hair", "coat-mask2", "coat-mask1", "coat-base", "shoes", "unknown"],
+    );
+    assert.equal(result.recognizedCount, 6);
+    assert.equal(result.unrecognizedCount, 1);
+    assert.equal(result.lockedCount, 0);
+    assert.equal(result.changed, true);
+    assert.strictEqual(
+      result.project.queue.find((item) => item.assetId === "hair"),
+      queue.find((item) => item.assetId === "hair"),
+      "reordering must preserve dye, offsets, visibility, lock state, and frame policy",
+    );
+
+    const alreadySorted = autoArrangeFashionQueue(result.project);
+    assert.equal(alreadySorted.changed, false);
+    assert.strictEqual(alreadySorted.project, result.project);
+
+    const lockedProject: Project = {
+      ...project,
+      queue: project.queue.map((item) =>
+        item.assetId === "coat-base" ? { ...item, locked: true } : item),
+    };
+    const locked = autoArrangeFashionQueue(lockedProject);
+    assert.equal(locked.lockedCount, 1);
+    assert.equal(locked.changed, false);
+    assert.strictEqual(locked.project, lockedProject);
+  }
 }
 
 console.log("viewModel tests passed");
