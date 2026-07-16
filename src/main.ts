@@ -1,0 +1,882 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+
+import {
+  addAssetToLibrary,
+  addAssetToQueue,
+  blockingCanvasItems,
+  createEmptyProject,
+  exportActionLabel,
+  moveQueueItem,
+  removeQueueItem,
+  updateQueueItem,
+  visibleFrameCount,
+  type Asset,
+  type ExportTarget,
+  type Project,
+  type QueueItem,
+} from "./viewModel";
+import { hexToRgb, renderAppShell } from "./ui";
+import "./styles.css";
+
+type AssetInspection = { asset: Asset; thumbnailDataUrl: string };
+type NpkEntry = { entryIndex: number; logicalPath: string; byteSize: number };
+type NpkInspection = { npkPath: string; npkName: string; entries: NpkEntry[] };
+type FramePage = {
+  totalFrames: number;
+  startIndex: number;
+  frames: Array<{
+    frameIndex: number;
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+    canvasWidth: number;
+    canvasHeight: number;
+    dataUrl: string;
+  }>;
+};
+type PreviewPayload = {
+  frameIndex: number;
+  frameCount: number;
+  width: number;
+  height: number;
+  dataUrl: string;
+};
+type ExportResult = {
+  outputPath: string;
+  sha256: string;
+  size: number;
+  frameCount: number;
+  imgCount: number;
+};
+type WardrobeCard = {
+  id: string;
+  name: string;
+  group: string;
+  favorite: boolean;
+  note: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+  project: Project;
+};
+type WardrobeStore = { schemaVersion: number; cards: WardrobeCard[] };
+type BrowserItem = {
+  key: string;
+  name: string;
+  path: string;
+  sourceType: "NPK" | "IMG";
+  slot: string;
+  asset?: Asset;
+  npkPath?: string;
+  entryIndex?: number;
+};
+type DyeScope = "all" | "slot" | "img";
+
+const root = document.querySelector<HTMLDivElement>("#app");
+if (!root) throw new Error("missing #app");
+root.innerHTML = renderAppShell();
+
+let project = createEmptyProject();
+let projectPath = "";
+let dirty = false;
+let npkSources: NpkInspection[] = [];
+let selectedBrowserKey = "";
+let selectedAssetId = "";
+let selectedQueueId = "";
+let selectedDyeInstance = "";
+let currentFrame = 0;
+let currentPage = "compose";
+let previewTimer = 0;
+let previewGeneration = 0;
+let playTimer = 0;
+let dyeScope: DyeScope = "all";
+let wardrobeLoaded = false;
+let wardrobeStore: WardrobeStore = { schemaVersion: 1, cards: [] };
+let selectedWardrobeId = "";
+let wardrobeGroup = "all";
+const thumbnails = new Map<string, string>();
+
+function el<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`missing #${id}`);
+  return node as T;
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}-${globalThis.crypto.randomUUID()}`;
+}
+
+function setStatus(message: string, state: "ready" | "busy" | "error" = "ready"): void {
+  const status = el("status-state");
+  status.className = state;
+  status.textContent = state === "ready" ? "● 就绪" : state === "busy" ? "● 处理中" : "● 错误";
+  el("status-message").textContent = message;
+}
+
+function toast(message: string, error = false): void {
+  const node = document.createElement("div");
+  node.className = `toast${error ? " error" : ""}`;
+  node.textContent = message;
+  el("toast-stack").append(node);
+  window.setTimeout(() => node.remove(), 3200);
+}
+
+function setDirty(value = true): void {
+  dirty = value;
+  const suffix = dirty ? " · 未保存" : "";
+  el("project-label").textContent = `${project.projectName}${suffix}`;
+}
+
+function inferSlot(path: string): string {
+  const normalized = path.replaceAll("\\", "/").toLowerCase();
+  const slots: Array<[string, string]> = [
+    ["/skin/", "皮肤"], ["/cap/", "帽子"], ["/hair/", "头发"], ["/face/", "脸部"],
+    ["/neck/", "胸部"], ["/coat/", "上衣"], ["/belt/", "腰带"], ["/pants/", "裤子"],
+    ["/shoes/", "鞋子"], ["/weapon/", "武器"],
+  ];
+  return slots.find(([token]) => normalized.includes(token))?.[1] ?? "未分类";
+}
+
+function kindNpkFields(asset: Asset): { npkPath: string; entryIndex: number; logicalPath: string } | null {
+  if (asset.kind.type !== "npkEntry") return null;
+  const kind = asset.kind as Asset["kind"] & {
+    npkPath?: string; npk_path?: string;
+    entryIndex?: number; entry_index?: number;
+    logicalPath?: string; logical_path?: string;
+  };
+  return {
+    npkPath: kind.npkPath ?? kind.npk_path ?? "",
+    entryIndex: kind.entryIndex ?? kind.entry_index ?? -1,
+    logicalPath: kind.logicalPath ?? kind.logical_path ?? asset.logicalPath,
+  };
+}
+
+function browserItems(): BrowserItem[] {
+  const items = new Map<string, BrowserItem>();
+  for (const asset of project.assets) {
+    const npk = kindNpkFields(asset);
+    const key = npk
+      ? `npk:${npk.npkPath.toLowerCase()}:${npk.entryIndex}`
+      : `img:${asset.kind.type === "standaloneImg" ? asset.kind.path.toLowerCase() : asset.id}`;
+    items.set(key, {
+      key,
+      name: asset.displayName,
+      path: asset.logicalPath,
+      sourceType: npk ? "NPK" : "IMG",
+      slot: asset.slot,
+      asset,
+      npkPath: npk?.npkPath,
+      entryIndex: npk?.entryIndex,
+    });
+  }
+  for (const source of npkSources) {
+    for (const entry of source.entries) {
+      const key = `npk:${source.npkPath.toLowerCase()}:${entry.entryIndex}`;
+      if (items.has(key)) continue;
+      items.set(key, {
+        key,
+        name: entry.logicalPath.split("/").pop() ?? entry.logicalPath,
+        path: entry.logicalPath,
+        sourceType: "NPK",
+        slot: inferSlot(entry.logicalPath),
+        npkPath: source.npkPath,
+        entryIndex: entry.entryIndex,
+      });
+    }
+  }
+  return [...items.values()];
+}
+
+function assetForBrowserItem(item: BrowserItem): Asset | undefined {
+  if (item.asset) return project.assets.find((asset) => asset.id === item.asset?.id);
+  return undefined;
+}
+
+async function ensureBrowserAsset(item: BrowserItem): Promise<Asset> {
+  const existing = assetForBrowserItem(item);
+  if (existing) return existing;
+  if (!item.npkPath || item.entryIndex === undefined) throw new Error("资源没有可读取的来源");
+  setStatus(`正在读取 ${item.name}…`, "busy");
+  const inspected = await invoke<AssetInspection>("inspect_npk_entry", {
+    path: item.npkPath,
+    entryIndex: item.entryIndex,
+  });
+  inspected.asset.slot = inferSlot(inspected.asset.logicalPath);
+  project = addAssetToLibrary(project, inspected.asset);
+  thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
+  setDirty();
+  return inspected.asset;
+}
+
+function renderAssets(): void {
+  const query = el<HTMLInputElement>("asset-search").value.trim().toLowerCase();
+  const slot = el<HTMLSelectElement>("slot-filter").value;
+  const items = browserItems().filter((item) => {
+    const queryMatches = !query || `${item.name} ${item.path}`.toLowerCase().includes(query);
+    const slotMatches = slot === "all" || item.slot === slot;
+    return queryMatches && slotMatches;
+  });
+  el("asset-count").textContent = `${items.length} 个 IMG`;
+  el("source-count").textContent = `${npkSources.length + project.assets.filter((asset) => asset.kind.type === "standaloneImg").length} 来源`;
+  el("status-sources").textContent = `来源 ${npkSources.length + project.assets.filter((asset) => asset.kind.type === "standaloneImg").length}`;
+  const list = el("asset-list");
+  if (!items.length) {
+    list.innerHTML = `<div class="empty-block"><div><strong>空工作台</strong><br>导入 NPK 或独立 IMG 开始</div></div>`;
+    return;
+  }
+  list.innerHTML = items.map((item) => {
+    const asset = assetForBrowserItem(item);
+    const blocked = Boolean(project.canvas && asset &&
+      (asset.canvas.width !== project.canvas.width || asset.canvas.height !== project.canvas.height));
+    const thumbnail = asset ? thumbnails.get(asset.id) : undefined;
+    return `
+      <article class="asset-card ${item.key === selectedBrowserKey ? "selected" : ""} ${blocked ? "blocked" : ""}" data-browser-key="${escapeHtml(item.key)}">
+        <div class="asset-thumb">${thumbnail ? `<img src="${thumbnail}" alt="">` : item.sourceType}</div>
+        <div>
+          <div class="asset-name">${escapeHtml(item.name)}</div>
+          <div class="asset-meta">${asset ? `${asset.frameCount} 帧 · ${asset.canvas.width}×${asset.canvas.height} · Ver${asset.version}` : "按需解析元数据"}</div>
+          <div class="tags"><span class="tag cyan">${escapeHtml(item.slot)}</span><span class="tag">${item.sourceType}</span>${blocked ? `<span class="tag danger">画布不兼容</span>` : ""}</div>
+        </div>
+      </article>`;
+  }).join("");
+}
+
+function renderAssetDetail(): void {
+  const item = browserItems().find((entry) => entry.key === selectedBrowserKey);
+  if (!item) {
+    el("asset-detail").innerHTML = `<div class="empty-block">导入并选择一个 IMG</div>`;
+    return;
+  }
+  const asset = assetForBrowserItem(item);
+  const familyAvailable = item.sourceType === "NPK" && siblingMaskEntries(item).length > 0;
+  el("asset-detail").innerHTML = `
+    <strong>${escapeHtml(item.name)}</strong>
+    <div class="detail-path">${escapeHtml(item.path)}</div>
+    <div class="tags">
+      <span class="tag cyan">${escapeHtml(item.slot)}</span>
+      <span class="tag">${asset ? `${asset.frameCount} 帧` : "未解析"}</span>
+      ${familyAvailable ? `<span class="tag">检测到遮罩</span>` : ""}
+    </div>
+    <div class="detail-buttons" style="margin-top:9px">
+      <button id="add-selected-asset" class="primary">加入基础 IMG</button>
+      <button id="add-selected-family" ${familyAvailable ? "" : "disabled"}>基础 + 遮罩</button>
+    </div>`;
+  el("add-selected-asset").addEventListener("click", () => void addSelectedAsset());
+  el("add-selected-family").addEventListener("click", () => void addSelectedFamily());
+}
+
+function siblingMaskEntries(item: BrowserItem): BrowserItem[] {
+  if (!item.npkPath || item.entryIndex === undefined) return [];
+  const slash = item.path.lastIndexOf("/");
+  const directory = slash >= 0 ? item.path.slice(0, slash + 1) : "";
+  const file = slash >= 0 ? item.path.slice(slash + 1) : item.path;
+  const base = file.replace(/_mask\d+(?=\.img$)/i, "").replace(/\.img$/i, "");
+  const matcher = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}_mask\\d+\\.img$`, "i");
+  return browserItems()
+    .filter((candidate) =>
+      candidate.npkPath?.toLowerCase() === item.npkPath?.toLowerCase() &&
+      candidate.path.startsWith(directory) &&
+      matcher.test(candidate.name),
+    )
+    .sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true }));
+}
+
+async function selectBrowserItem(key: string): Promise<void> {
+  selectedBrowserKey = key;
+  const item = browserItems().find((entry) => entry.key === key);
+  if (!item) return;
+  try {
+    const asset = await ensureBrowserAsset(item);
+    selectedAssetId = asset.id;
+    const page = await invoke<FramePage>("load_asset_frame_page", {
+      asset,
+      startIndex: 0,
+      count: 1,
+    });
+    if (page.frames[0]) thumbnails.set(asset.id, page.frames[0].dataUrl);
+    setStatus(`已读取 ${asset.displayName}`);
+  } catch (error) {
+    setStatus(String(error), "error");
+    toast(String(error), true);
+  }
+  renderAssets();
+  renderAssetDetail();
+}
+
+async function addSelectedAsset(): Promise<void> {
+  const item = browserItems().find((entry) => entry.key === selectedBrowserKey);
+  if (!item) return;
+  try {
+    const asset = await ensureBrowserAsset(item);
+    const before = project.queue.length;
+    project = addAssetToQueue(project, asset.id);
+    selectedQueueId = project.queue.find((entry) => entry.assetId === asset.id)?.instanceId ?? "";
+    if (project.queue.length === before) toast("该 IMG 已在拼合队列中。");
+    else {
+      setDirty();
+      toast(`${asset.displayName} 已加入最前层。`);
+    }
+    renderAll();
+  } catch (error) {
+    setStatus(String(error), "error");
+  }
+}
+
+async function addSelectedFamily(): Promise<void> {
+  const base = browserItems().find((entry) => entry.key === selectedBrowserKey);
+  if (!base) return;
+  try {
+    const family = [base, ...siblingMaskEntries(base)];
+    for (const item of family) {
+      const asset = await ensureBrowserAsset(item);
+      project = addAssetToQueue(project, asset.id);
+      selectedQueueId = project.queue.find((entry) => entry.assetId === asset.id)?.instanceId ?? "";
+    }
+    setDirty();
+    renderAll();
+    toast(`已加入基础 IMG 与 ${family.length - 1} 个遮罩。`);
+  } catch (error) {
+    setStatus(String(error), "error");
+  }
+}
+
+function renderQueue(): void {
+  const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const blocked = new Set(blockingCanvasItems(project).map((item) => item.instanceId));
+  const list = el("queue-list");
+  el("status-queue").textContent = `队列 ${project.queue.length}`;
+  if (!project.queue.length) {
+    list.innerHTML = `<div class="empty-block"><div><strong>还没有拼合图层</strong><br>最终会扁平化为一个 IMG</div></div>`;
+    return;
+  }
+  list.innerHTML = project.queue.map((item, index) => {
+    const asset = assetMap.get(item.assetId);
+    return `
+      <article class="queue-item ${item.instanceId === selectedQueueId ? "selected" : ""} ${item.visible ? "" : "hidden-layer"} ${blocked.has(item.instanceId) ? "blocked" : ""}" data-queue-id="${item.instanceId}">
+        <span class="drag-mark">⠿</span>
+        <div>
+          <div class="queue-name">${escapeHtml(asset?.displayName ?? "资源缺失")}</div>
+          <div class="queue-meta">${escapeHtml(item.slot)} · ${asset?.frameCount ?? 0} 帧 · ${item.dye ? "已染色" : "原色"}</div>
+        </div>
+        <div class="queue-actions">
+          <button data-queue-action="toggle">${item.visible ? "◉" : "○"}</button>
+          <button data-queue-action="remove">×</button>
+          <button data-queue-action="up" ${index === 0 ? "disabled" : ""}>↑</button>
+          <button data-queue-action="down" ${index === project.queue.length - 1 ? "disabled" : ""}>↓</button>
+        </div>
+      </article>`;
+  }).join("");
+}
+
+function renderProperties(): void {
+  const item = project.queue.find((entry) => entry.instanceId === selectedQueueId);
+  const asset = item && project.assets.find((entry) => entry.id === item.assetId);
+  el("selected-kind").textContent = asset ? `Ver${asset.version}` : "未选择";
+  if (!item || !asset) {
+    el("property-form").innerHTML = `<div class="empty-block full">选择队列中的图层</div>`;
+    return;
+  }
+  const slots = ["皮肤","帽子","头发","脸部","胸部","上衣","腰带","裤子","鞋子","武器","未分类"];
+  el("property-form").innerHTML = `
+    <label class="full">资源<input value="${escapeHtml(asset.displayName)}" readonly></label>
+    <label>时装部位<select id="property-slot">${slots.map((slot) => `<option ${item.slot === slot ? "selected" : ""}>${slot}</option>`).join("")}</select></label>
+    <label>帧不足策略<select id="property-frame-policy">
+      <option value="transparentAfterEnd" ${item.framePolicy === "transparentAfterEnd" ? "selected" : ""}>超出后透明</option>
+      <option value="holdLast" ${item.framePolicy === "holdLast" ? "selected" : ""}>保持最后一帧</option>
+      <option value="loop" ${item.framePolicy === "loop" ? "selected" : ""}>循环</option>
+    </select></label>
+    <label>X 修正<input id="property-x" type="number" value="${item.offsetX}"></label>
+    <label>Y 修正<input id="property-y" type="number" value="${item.offsetY}"></label>
+    <div class="actions"><button id="property-dye" class="purple">进入染色</button><button id="property-remove" class="danger">从队列移除</button></div>`;
+  el<HTMLSelectElement>("property-slot").addEventListener("change", (event) => updateSelected({ slot: (event.target as HTMLSelectElement).value }));
+  el<HTMLSelectElement>("property-frame-policy").addEventListener("change", (event) =>
+    updateSelected({ framePolicy: (event.target as HTMLSelectElement).value as QueueItem["framePolicy"] }));
+  el<HTMLInputElement>("property-x").addEventListener("change", (event) => updateSelected({ offsetX: Number((event.target as HTMLInputElement).value) || 0 }));
+  el<HTMLInputElement>("property-y").addEventListener("change", (event) => updateSelected({ offsetY: Number((event.target as HTMLInputElement).value) || 0 }));
+  el("property-remove").addEventListener("click", () => removeSelectedQueueItem());
+  el("property-dye").addEventListener("click", () => {
+    selectedDyeInstance = selectedQueueId;
+    switchPage("dye");
+  });
+}
+
+function updateSelected(update: Partial<QueueItem>): void {
+  if (!selectedQueueId) return;
+  project = updateQueueItem(project, selectedQueueId, update);
+  setDirty();
+  renderAll();
+}
+
+function removeSelectedQueueItem(): void {
+  if (!selectedQueueId) return;
+  project = removeQueueItem(project, selectedQueueId);
+  selectedQueueId = project.queue[0]?.instanceId ?? "";
+  setDirty();
+  renderAll();
+}
+
+function renderSummary(): void {
+  const frameCount = visibleFrameCount(project);
+  currentFrame = Math.min(currentFrame, Math.max(0, frameCount - 1));
+  const slider = el<HTMLInputElement>("frame-slider");
+  slider.max = String(Math.max(0, frameCount - 1));
+  slider.value = String(currentFrame);
+  el("frame-readout").textContent = frameCount ? `${currentFrame + 1} / ${frameCount}` : "0 / 0";
+  el("canvas-summary").textContent = project.canvas ? `${project.canvas.width} × ${project.canvas.height}` : "未确定";
+  el("layer-summary").textContent = String(project.queue.filter((item) => item.visible).length);
+  const blocked = blockingCanvasItems(project);
+  const compatibility = el("compatibility");
+  if (blocked.length) {
+    compatibility.className = "status-pill bad";
+    compatibility.textContent = `${blocked.length} 个画布阻断项`;
+  } else if (project.queue.length) {
+    compatibility.className = "status-pill ok";
+    compatibility.textContent = "✓ 可导出一个 IMG";
+  } else {
+    compatibility.className = "status-pill";
+    compatibility.textContent = "空工作台";
+  }
+}
+
+function schedulePreview(target: "main" | "dye" = "main"): void {
+  window.clearTimeout(previewTimer);
+  const generation = ++previewGeneration;
+  previewTimer = window.setTimeout(() => void refreshPreview(target, generation), 90);
+}
+
+async function refreshPreview(target: "main" | "dye", generation: number): Promise<void> {
+  const image = el<HTMLImageElement>(target === "main" ? "preview-image" : "dye-preview-image");
+  const empty = el(target === "main" ? "preview-empty" : "dye-preview-empty");
+  const previewProject = target === "dye" ? projectWithPendingDye() : project;
+  if (!previewProject.queue.some((item) => item.visible) || blockingCanvasItems(previewProject).length) {
+    image.classList.remove("visible");
+    empty.classList.remove("hidden");
+    return;
+  }
+  try {
+    const preview = await invoke<PreviewPayload>("preview_project_frame", {
+      project: previewProject,
+      frameIndex: currentFrame,
+    });
+    if (generation !== previewGeneration) return;
+    image.src = preview.dataUrl;
+    image.classList.add("visible");
+    empty.classList.add("hidden");
+    if (target === "main") {
+      el("preview-subtitle").textContent = `${preview.width}×${preview.height} · 第 ${preview.frameIndex + 1} 帧`;
+    }
+  } catch (error) {
+    if (generation !== previewGeneration) return;
+    image.classList.remove("visible");
+    empty.classList.remove("hidden");
+    setStatus(String(error), "error");
+  }
+}
+
+function affectedDyeItems(): QueueItem[] {
+  const selected = project.queue.find((item) => item.instanceId === selectedDyeInstance) ?? project.queue[0];
+  if (!selected) return [];
+  if (dyeScope === "all") return project.queue.filter((item) => item.visible);
+  if (dyeScope === "slot") return project.queue.filter((item) => item.visible && item.slot === selected.slot);
+  return project.queue.filter((item) => item.visible && item.instanceId === selected.instanceId);
+}
+
+function pendingDye(): QueueItem["dye"] {
+  const rgb = hexToRgb(el<HTMLInputElement>("dye-color").value);
+  if (!rgb) return null;
+  return { color: rgb, strength: Number(el<HTMLInputElement>("dye-strength").value) / 100 };
+}
+
+function projectWithPendingDye(): Project {
+  const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
+  const dye = pendingDye();
+  return {
+    ...project,
+    queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye } : item),
+  };
+}
+
+function renderDye(): void {
+  if (!selectedDyeInstance) selectedDyeInstance = project.queue[0]?.instanceId ?? "";
+  const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
+  const list = el("dye-target-list");
+  list.innerHTML = project.queue.length ? project.queue.map((item) => `
+    <button class="dye-target ${item.instanceId === selectedDyeInstance ? "active" : ""}" data-dye-target="${item.instanceId}">
+      <strong>${escapeHtml(assetMap.get(item.assetId)?.displayName ?? "资源缺失")}</strong><br>
+      <small>${escapeHtml(item.slot)} · ${item.dye ? "已染色" : "原色"}</small>
+    </button>`).join("") : `<div class="empty-block">拼合队列为空</div>`;
+  const affected = affectedDyeItems();
+  el("dye-effect-summary").textContent = affected.length
+    ? `当前范围影响 ${affected.length} 个 IMG；Alpha 保持不变，颜色将烘焙进最终一个 IMG。`
+    : "当前没有可染色目标";
+  el("dye-strength-value").textContent = `${el<HTMLInputElement>("dye-strength").value}%`;
+  if (currentPage === "dye") schedulePreview("dye");
+}
+
+async function loadWardrobe(): Promise<void> {
+  if (wardrobeLoaded) return;
+  setStatus("正在读取普通 JSON 橱窗…", "busy");
+  try {
+    wardrobeStore = await invoke<WardrobeStore>("wardrobe_list");
+    wardrobeLoaded = true;
+    selectedWardrobeId = wardrobeStore.cards[0]?.id ?? "";
+    setStatus("时装橱窗已加载");
+    renderWardrobe();
+  } catch (error) {
+    setStatus(String(error), "error");
+  }
+}
+
+function renderWardrobe(): void {
+  const query = el<HTMLInputElement>("wardrobe-search").value.trim().toLowerCase();
+  const cards = wardrobeStore.cards.filter((card) => {
+    const groupMatches = wardrobeGroup === "all" || (wardrobeGroup === "favorite" ? card.favorite : card.group === wardrobeGroup);
+    return groupMatches && (!query || `${card.name} ${card.group} ${card.note}`.toLowerCase().includes(query));
+  });
+  el("wardrobe-list").innerHTML = cards.length ? cards.map((card) => `
+    <article class="wardrobe-card ${card.id === selectedWardrobeId ? "selected" : ""}" data-wardrobe-id="${card.id}">
+      <div class="wardrobe-card-art">${card.favorite ? "★" : "◇"}</div>
+      <div class="wardrobe-card-body">
+        <strong>${escapeHtml(card.name)}</strong>
+        <small>${escapeHtml(card.group)} · ${card.project.queue.length} 图层<br>输出 1 个 IMG</small>
+      </div>
+    </article>`).join("") : `<div class="empty-block" style="grid-column:1/-1">没有橱窗方案</div>`;
+  const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
+  el("wardrobe-health").textContent = card ? "普通 JSON · 源引用按需验证" : "未选择";
+  el("wardrobe-detail").innerHTML = card ? `
+    <div class="detail-row"><span>名称</span><b>${escapeHtml(card.name)}</b></div>
+    <div class="detail-row"><span>分组</span><b>${escapeHtml(card.group)}</b></div>
+    <div class="detail-row"><span>图层</span><b>${card.project.queue.length}</b></div>
+    <div class="detail-row"><span>画布</span><b>${card.project.canvas ? `${card.project.canvas.width}×${card.project.canvas.height}` : "未确定"}</b></div>
+    <div class="detail-row"><span>输出</span><b>1 个多帧 IMG</b></div>
+    <div class="callout" style="margin-top:12px">${escapeHtml(card.note || "无备注")}</div>` : `<div class="empty-block">选择一张橱窗卡片</div>`;
+}
+
+function renderAll(): void {
+  renderAssets();
+  renderAssetDetail();
+  renderQueue();
+  renderProperties();
+  renderSummary();
+  renderDye();
+  setDirty(dirty);
+  if (currentPage === "compose") schedulePreview("main");
+  if (currentPage === "wardrobe" && wardrobeLoaded) renderWardrobe();
+}
+
+async function importNpk(): Promise<void> {
+  const path = await open({ multiple: false, filters: [{ name: "DNF NPK", extensions: ["npk", "NPK"] }] });
+  if (!path || Array.isArray(path)) return;
+  setStatus("正在只读读取 NPK 索引…", "busy");
+  try {
+    const inspected = await invoke<NpkInspection>("inspect_npk", { path });
+    npkSources = [...npkSources.filter((source) => source.npkPath.toLowerCase() !== inspected.npkPath.toLowerCase()), inspected];
+    setStatus(`已读取 ${inspected.npkName} · ${inspected.entries.length} 个 IMG`);
+    toast(`NPK 已作为只读来源加入：${inspected.npkName}`);
+    renderAll();
+  } catch (error) {
+    setStatus(String(error), "error");
+    toast(String(error), true);
+  }
+}
+
+async function importImg(): Promise<void> {
+  const paths = await open({ multiple: true, filters: [{ name: "DNF IMG", extensions: ["img", "IMG"] }] });
+  if (!paths) return;
+  const selected = Array.isArray(paths) ? paths : [paths];
+  setStatus(`正在读取 ${selected.length} 个独立 IMG…`, "busy");
+  try {
+    for (const path of selected) {
+      const inspected = await invoke<AssetInspection>("inspect_standalone_img", { path });
+      inspected.asset.slot = inferSlot(path);
+      project = addAssetToLibrary(project, inspected.asset);
+      thumbnails.set(inspected.asset.id, inspected.thumbnailDataUrl);
+      selectedAssetId = inspected.asset.id;
+      selectedBrowserKey = `img:${path.toLowerCase()}`;
+    }
+    setDirty();
+    setStatus(`已导入 ${selected.length} 个独立 IMG`);
+    renderAll();
+  } catch (error) {
+    setStatus(String(error), "error");
+    toast(String(error), true);
+  }
+}
+
+async function openProject(): Promise<void> {
+  if (dirty && !confirm("当前项目有未保存修改，仍要打开其他项目吗？")) return;
+  const path = await open({ multiple: false, filters: [{ name: "DNF 时装拼合项目", extensions: ["dnfavatar"] }] });
+  if (!path || Array.isArray(path)) return;
+  try {
+    project = await invoke<Project>("open_project", { path });
+    projectPath = path;
+    npkSources = [];
+    selectedBrowserKey = "";
+    selectedAssetId = "";
+    selectedQueueId = project.queue[0]?.instanceId ?? "";
+    currentFrame = 0;
+    setDirty(false);
+    renderAll();
+    setStatus(`已打开 ${path}`);
+  } catch (error) {
+    setStatus(String(error), "error");
+  }
+}
+
+async function saveProject(): Promise<void> {
+  const target = projectPath || await save({
+    defaultPath: `${project.projectName || "未命名拼合"}.dnfavatar`,
+    filters: [{ name: "DNF 时装拼合项目", extensions: ["dnfavatar"] }],
+  });
+  if (!target) return;
+  try {
+    await invoke("save_project", { path: target, project, overwrite: target === projectPath });
+    projectPath = target;
+    setDirty(false);
+    setStatus(`项目已保存为普通 JSON：${target}`);
+  } catch (error) {
+    setStatus(String(error), "error");
+    toast(String(error), true);
+  }
+}
+
+function switchPage(page: string): void {
+  currentPage = page;
+  document.querySelectorAll<HTMLButtonElement>(".page-tab").forEach((button) =>
+    button.classList.toggle("active", button.dataset.page === page));
+  document.querySelectorAll<HTMLElement>("[data-page-panel]").forEach((panel) =>
+    panel.classList.toggle("active", panel.dataset.pagePanel === page));
+  if (page === "dye") renderDye();
+  if (page === "wardrobe") void loadWardrobe();
+  if (page === "compose") schedulePreview("main");
+}
+
+function updateExportDialog(): void {
+  const target = document.querySelector<HTMLInputElement>('input[name="export-target"]:checked')?.value as ExportTarget ?? "img";
+  el("entry-path-field").classList.toggle("hidden", target !== "npk");
+  el("confirm-export").textContent = exportActionLabel(target);
+  const frameCount = visibleFrameCount(project);
+  const blocked = blockingCanvasItems(project).length;
+  el("export-summary").innerHTML = `
+    <span>输出类型</span><b>${target === "img" ? "独立 IMG" : "单 IMG NPK"}</b>
+    <span>IMG 数量</span><b>1</b>
+    <span>输出帧</span><b>${frameCount}</b>
+    <span>画布</span><b>${project.canvas ? `${project.canvas.width} × ${project.canvas.height}` : "未确定"}</b>
+    <span>可见图层</span><b>${project.queue.filter((item) => item.visible).length}</b>
+    <span>校验</span><b>${blocked ? `${blocked} 个阻断项` : frameCount ? "可导出" : "队列为空"}</b>`;
+  el<HTMLButtonElement>("confirm-export").disabled = blocked > 0 || frameCount === 0;
+}
+
+async function chooseExportPath(): Promise<void> {
+  const target = document.querySelector<HTMLInputElement>('input[name="export-target"]:checked')?.value as ExportTarget ?? "img";
+  const path = await save({
+    defaultPath: target === "img" ? "avatar_composed.img" : "avatar_composed.npk",
+    filters: [{ name: target === "img" ? "DNF IMG" : "DNF NPK", extensions: [target] }],
+  });
+  if (path) el<HTMLInputElement>("export-path").value = path;
+}
+
+async function confirmExport(): Promise<void> {
+  const target = document.querySelector<HTMLInputElement>('input[name="export-target"]:checked')?.value as ExportTarget ?? "img";
+  const outputPath = el<HTMLInputElement>("export-path").value;
+  if (!outputPath) {
+    toast("请选择输出文件。", true);
+    return;
+  }
+  setStatus("正在拼合、写入并回读验证…", "busy");
+  try {
+    const result = target === "img"
+      ? await invoke<ExportResult>("export_img", { project, outputPath })
+      : await invoke<ExportResult>("export_npk", {
+          project,
+          outputPath,
+          entryPath: el<HTMLInputElement>("entry-path").value,
+        });
+    el<HTMLDialogElement>("export-dialog").close();
+    setStatus(`导出验证通过：${result.outputPath}`);
+    toast(`已生成 ${result.imgCount} 个 IMG · ${result.frameCount} 帧 · ${(result.size / 1024).toFixed(1)} KiB`);
+  } catch (error) {
+    setStatus(String(error), "error");
+    toast(String(error), true);
+  }
+}
+
+function attachEvents(): void {
+  document.querySelectorAll<HTMLButtonElement>(".page-tab").forEach((button) =>
+    button.addEventListener("click", () => switchPage(button.dataset.page ?? "compose")));
+  document.querySelectorAll<HTMLButtonElement>('[data-import="npk"]').forEach((button) => button.addEventListener("click", () => void importNpk()));
+  document.querySelectorAll<HTMLButtonElement>('[data-import="img"]').forEach((button) => button.addEventListener("click", () => void importImg()));
+  el("new-project").addEventListener("click", () => {
+    if (dirty && !confirm("当前项目有未保存修改，仍要新建吗？")) return;
+    project = createEmptyProject();
+    projectPath = "";
+    npkSources = [];
+    selectedBrowserKey = "";
+    selectedAssetId = "";
+    selectedQueueId = "";
+    currentFrame = 0;
+    setDirty(false);
+    renderAll();
+    setStatus("已创建空工作台；未加载任何历史数据");
+  });
+  el("open-project").addEventListener("click", () => void openProject());
+  el("save-project").addEventListener("click", () => void saveProject());
+  el("asset-search").addEventListener("input", renderAssets);
+  el("slot-filter").addEventListener("change", renderAssets);
+  el("asset-list").addEventListener("click", (event) => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-browser-key]");
+    if (card) void selectBrowserItem(card.dataset.browserKey ?? "");
+  });
+  el("queue-list").addEventListener("click", (event) => {
+    const node = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-id]");
+    if (!node) return;
+    const instanceId = node.dataset.queueId ?? "";
+    selectedQueueId = instanceId;
+    const action = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-action]")?.dataset.queueAction;
+    const item = project.queue.find((entry) => entry.instanceId === instanceId);
+    if (action === "toggle" && item) project = updateQueueItem(project, instanceId, { visible: !item.visible });
+    else if (action === "remove") project = removeQueueItem(project, instanceId);
+    else if (action === "up") project = moveQueueItem(project, instanceId, "up");
+    else if (action === "down") project = moveQueueItem(project, instanceId, "down");
+    if (action) setDirty();
+    renderAll();
+  });
+  el("clear-queue").addEventListener("click", () => {
+    if (project.queue.length && !confirm("清空拼合队列？源资源库不会被删除。")) return;
+    project = { ...project, queue: [] };
+    selectedQueueId = "";
+    setDirty();
+    renderAll();
+  });
+  el<HTMLInputElement>("frame-slider").addEventListener("input", (event) => {
+    currentFrame = Number((event.target as HTMLInputElement).value);
+    renderSummary();
+    schedulePreview("main");
+    if (currentPage === "dye") schedulePreview("dye");
+  });
+  el("previous-frame").addEventListener("click", () => {
+    currentFrame = Math.max(0, currentFrame - 1); renderSummary(); schedulePreview("main");
+  });
+  el("next-frame").addEventListener("click", () => {
+    currentFrame = Math.min(Math.max(0, visibleFrameCount(project) - 1), currentFrame + 1); renderSummary(); schedulePreview("main");
+  });
+  el("toggle-play").addEventListener("click", () => {
+    if (playTimer) {
+      window.clearInterval(playTimer); playTimer = 0; el("toggle-play").textContent = "▶"; return;
+    }
+    el("toggle-play").textContent = "❚❚";
+    playTimer = window.setInterval(() => {
+      const count = visibleFrameCount(project);
+      if (!count) return;
+      currentFrame = (currentFrame + 1) % count;
+      renderSummary();
+      schedulePreview(currentPage === "dye" ? "dye" : "main");
+    }, 100);
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-dye-scope]").forEach((button) =>
+    button.addEventListener("click", () => {
+      dyeScope = button.dataset.dyeScope as DyeScope;
+      document.querySelectorAll("[data-dye-scope]").forEach((item) => item.classList.toggle("active", item === button));
+      renderDye();
+    }));
+  el("dye-target-list").addEventListener("click", (event) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-dye-target]");
+    if (!target) return;
+    selectedDyeInstance = target.dataset.dyeTarget ?? "";
+    renderDye();
+  });
+  el("dye-color").addEventListener("input", () => renderDye());
+  el("dye-strength").addEventListener("input", () => renderDye());
+  el("apply-dye").addEventListener("click", () => {
+    const dye = pendingDye();
+    const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
+    project = { ...project, queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye } : item) };
+    setDirty();
+    renderAll();
+    toast(`染色已应用到 ${affected.size} 个 IMG。`);
+  });
+  el("reset-dye").addEventListener("click", () => {
+    const affected = new Set(affectedDyeItems().map((item) => item.instanceId));
+    project = { ...project, queue: project.queue.map((item) => affected.has(item.instanceId) ? { ...item, dye: null } : item) };
+    setDirty();
+    renderAll();
+  });
+  el("wardrobe-search").addEventListener("input", renderWardrobe);
+  document.querySelectorAll<HTMLButtonElement>("[data-group]").forEach((button) =>
+    button.addEventListener("click", () => {
+      wardrobeGroup = button.dataset.group ?? "all";
+      document.querySelectorAll("[data-group]").forEach((item) => item.classList.toggle("active", item === button));
+      renderWardrobe();
+    }));
+  el("wardrobe-list").addEventListener("click", (event) => {
+    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-wardrobe-id]");
+    if (!card) return;
+    selectedWardrobeId = card.dataset.wardrobeId ?? "";
+    renderWardrobe();
+  });
+  el("save-wardrobe").addEventListener("click", async () => {
+    const name = prompt("橱窗名称", project.projectName) ?? "";
+    if (!name.trim()) return;
+    const group = prompt("分组", "常用搭配") || "常用搭配";
+    const now = Date.now();
+    const card: WardrobeCard = {
+      id: makeId("wardrobe"), name: name.trim(), group, favorite: false, note: "",
+      createdAtMs: now, updatedAtMs: now, project: structuredClone(project),
+    };
+    try {
+      wardrobeStore = await invoke<WardrobeStore>("wardrobe_save", { card });
+      selectedWardrobeId = card.id;
+      wardrobeLoaded = true;
+      renderWardrobe();
+      toast("当前拼合已保存到普通 JSON 橱窗。");
+    } catch (error) { setStatus(String(error), "error"); }
+  });
+  el("restore-wardrobe").addEventListener("click", () => {
+    const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
+    if (!card) return;
+    project = structuredClone(card.project);
+    projectPath = "";
+    selectedQueueId = project.queue[0]?.instanceId ?? "";
+    currentFrame = 0;
+    setDirty();
+    renderAll();
+    switchPage("compose");
+    toast(`已恢复“${card.name}”。`);
+  });
+  el("delete-wardrobe").addEventListener("click", async () => {
+    const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
+    if (!card || !confirm(`删除橱窗卡片“${card.name}”？源文件不会被删除。`)) return;
+    try {
+      wardrobeStore = await invoke<WardrobeStore>("wardrobe_delete", { cardId: card.id });
+      selectedWardrobeId = wardrobeStore.cards[0]?.id ?? "";
+      renderWardrobe();
+    } catch (error) { setStatus(String(error), "error"); }
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-open-export]").forEach((button) =>
+    button.addEventListener("click", () => {
+      updateExportDialog();
+      el<HTMLDialogElement>("export-dialog").showModal();
+    }));
+  document.querySelectorAll<HTMLButtonElement>("[data-close-export]").forEach((button) =>
+    button.addEventListener("click", () => el<HTMLDialogElement>("export-dialog").close()));
+  document.querySelectorAll<HTMLInputElement>('input[name="export-target"]').forEach((radio) =>
+    radio.addEventListener("change", updateExportDialog));
+  el("pick-export-path").addEventListener("click", () => void chooseExportPath());
+  el("confirm-export").addEventListener("click", () => void confirmExport());
+}
+
+attachEvents();
+renderAll();
+setDirty(false);
+setStatus("空工作台；不会自动加载历史数据");
+
