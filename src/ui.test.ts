@@ -36,6 +36,16 @@ assert.ok(mainSource.includes('el("queue-list").addEventListener("pointerdown"')
 assert.ok(mainSource.includes('el("queue-list").addEventListener("pointermove"'));
 assert.ok(mainSource.includes('el("queue-list").addEventListener("pointerup"'));
 assert.ok(mainSource.includes('el("queue-list").addEventListener("pointercancel"'));
+const lostPointerCaptureIndex = mainSource.indexOf(
+  'el("queue-list").addEventListener("lostpointercapture"',
+);
+assert.notEqual(lostPointerCaptureIndex, -1);
+assert.ok(
+  mainSource
+    .slice(lostPointerCaptureIndex, lostPointerCaptureIndex + 300)
+    .includes("suppressQueueClick = false"),
+  "losing pointer capture must not swallow the next ordinary queue click",
+);
 assert.ok(mainSource.includes("hasSupportedImportPaths(payload.paths)"));
 assert.ok(!mainSource.includes('data-queue-action="up"'));
 assert.ok(!mainSource.includes('data-queue-action="down"'));
