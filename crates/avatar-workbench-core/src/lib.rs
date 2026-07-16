@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Write};
 use std::path::Path;
@@ -55,7 +55,9 @@ pub struct CanvasSize {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SourceKind {
-    StandaloneImg { path: String },
+    StandaloneImg {
+        path: String,
+    },
     NpkEntry {
         npk_path: String,
         entry_index: usize,
@@ -357,7 +359,10 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
         let Some(asset) = assets.get(item.asset_id.as_str()) else {
             diagnostics.push(Diagnostic {
                 code: "missing_asset".into(),
-                message: format!("queue item '{}' references a missing asset", item.instance_id),
+                message: format!(
+                    "queue item '{}' references a missing asset",
+                    item.instance_id
+                ),
                 blocking: true,
             });
             continue;
@@ -437,7 +442,8 @@ pub fn compose_frames(
             let frames = sources
                 .get(&asset.id)
                 .ok_or_else(|| WorkbenchError::MissingSource(asset.id.clone()))?;
-            let Some(source_index) = resolve_frame_index(item.frame_policy, output_index, frames.len())
+            let Some(source_index) =
+                resolve_frame_index(item.frame_policy, output_index, frames.len())
             else {
                 continue;
             };
@@ -477,7 +483,10 @@ pub fn save_project_file(
         .create_new(true)
         .write(true)
         .open(&temporary)?;
-    if let Err(error) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+    if let Err(error) = file
+        .write_all(json.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
@@ -591,12 +600,23 @@ pub fn inspect_npk_entry(
 pub fn load_project_sources(
     project: &Project,
 ) -> Result<HashMap<String, Vec<SourceFrame>>, WorkbenchError> {
+    let visible_asset_ids = project
+        .queue
+        .iter()
+        .filter(|item| item.visible)
+        .map(|item| item.asset_id.as_str())
+        .collect::<HashSet<_>>();
     let mut sources = HashMap::new();
-    for asset in &project.assets {
+    for asset in project
+        .assets
+        .iter()
+        .filter(|asset| visible_asset_ids.contains(asset.id.as_str()))
+    {
         let image = open_asset_image(asset)?;
         let mut frames = Vec::with_capacity(image.frame_count());
         for frame_index in 0..image.frame_count() {
             let decoded = image.decode_rgba(frame_index)?;
+            verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
             frames.push(SourceFrame {
                 width: decoded.width,
                 height: decoded.height,
@@ -631,6 +651,7 @@ pub fn load_asset_frame_page(
     let frames = (start_index..end)
         .map(|frame_index| {
             let decoded = image.decode_rgba(frame_index)?;
+            verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
             let png = encode_png(decoded.width, decoded.height, &decoded.pixels)?;
             Ok(FrameThumbnail {
                 frame_index,
@@ -658,18 +679,82 @@ pub fn preview_project_frame(
     project: &Project,
     frame_index: usize,
 ) -> Result<PreviewPayload, WorkbenchError> {
-    let sources = load_project_sources(project)?;
-    let frames = compose_frames(project, &sources)?;
-    let frame = frames.get(frame_index).ok_or_else(|| {
-        WorkbenchError::Validation(format!(
-            "preview frame {frame_index} exceeds frame count {}",
-            frames.len()
-        ))
-    })?;
+    let diagnostics = validate_project(project);
+    if diagnostics.iter().any(|item| item.blocking) {
+        return Err(WorkbenchError::Validation(
+            diagnostics
+                .into_iter()
+                .map(|item| item.message)
+                .collect::<Vec<_>>()
+                .join("; "),
+        ));
+    }
+    let canvas = project
+        .canvas
+        .ok_or_else(|| WorkbenchError::Validation("project canvas is not set".into()))?;
+    let assets = project
+        .assets
+        .iter()
+        .map(|asset| (asset.id.as_str(), asset))
+        .collect::<HashMap<_, _>>();
+    let visible = project
+        .queue
+        .iter()
+        .filter(|item| item.visible)
+        .collect::<Vec<_>>();
+    let frame_count = visible
+        .iter()
+        .filter_map(|item| assets.get(item.asset_id.as_str()))
+        .map(|asset| asset.frame_count)
+        .max()
+        .unwrap_or(0);
+    if frame_index >= frame_count {
+        return Err(WorkbenchError::Validation(format!(
+            "preview frame {frame_index} exceeds frame count {frame_count}"
+        )));
+    }
+    let pixel_count = usize::try_from(canvas.width)
+        .ok()
+        .and_then(|width| {
+            usize::try_from(canvas.height)
+                .ok()
+                .and_then(|height| width.checked_mul(height))
+        })
+        .ok_or(WorkbenchError::SizeOverflow)?;
+    let byte_count = pixel_count
+        .checked_mul(4)
+        .ok_or(WorkbenchError::SizeOverflow)?;
+    let mut pixels = vec![0_u8; byte_count];
+    for item in visible.iter().rev() {
+        let Some(asset) = assets.get(item.asset_id.as_str()) else {
+            continue;
+        };
+        let image = open_asset_image(asset)?;
+        let Some(source_index) =
+            resolve_frame_index(item.frame_policy, frame_index, image.frame_count())
+        else {
+            continue;
+        };
+        let decoded = image.decode_rgba(source_index)?;
+        verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
+        let source = SourceFrame {
+            width: decoded.width,
+            height: decoded.height,
+            x: decoded.x,
+            y: decoded.y,
+            pixels: decoded.pixels,
+        };
+        draw_source(&mut pixels, canvas, &source, item)?;
+    }
+    let frame = RenderedFrame {
+        width: canvas.width,
+        height: canvas.height,
+        pixels,
+    };
     let png = encode_png(frame.width, frame.height, &frame.pixels)?;
     Ok(PreviewPayload {
         frame_index,
-        frame_count: frames.len(),
+        frame_count,
         width: frame.width,
         height: frame.height,
         data_url: format!(
@@ -691,7 +776,11 @@ pub fn save_wardrobe_card(
     mut card: WardrobeCard,
 ) -> Result<WardrobeStore, WorkbenchError> {
     let mut store = load_wardrobe(path)?;
-    if let Some(existing) = store.cards.iter_mut().find(|existing| existing.id == card.id) {
+    if let Some(existing) = store
+        .cards
+        .iter_mut()
+        .find(|existing| existing.id == card.id)
+    {
         card.updated_at_ms = current_timestamp_ms();
         *existing = card;
     } else {
@@ -701,10 +790,7 @@ pub fn save_wardrobe_card(
     Ok(store)
 }
 
-pub fn delete_wardrobe_card(
-    path: &Path,
-    card_id: &str,
-) -> Result<WardrobeStore, WorkbenchError> {
+pub fn delete_wardrobe_card(path: &Path, card_id: &str) -> Result<WardrobeStore, WorkbenchError> {
     let mut store = load_wardrobe(path)?;
     store.cards.retain(|card| card.id != card_id);
     write_plain_json_atomic(path, &store)?;
@@ -766,7 +852,11 @@ pub fn export_npk_file(
     export_result(output_path, &bytes, rendered.len())
 }
 
-fn resolve_frame_index(policy: FramePolicy, output_index: usize, frame_count: usize) -> Option<usize> {
+fn resolve_frame_index(
+    policy: FramePolicy,
+    output_index: usize,
+    frame_count: usize,
+) -> Option<usize> {
     if output_index < frame_count {
         return Some(output_index);
     }
@@ -838,8 +928,8 @@ fn canvas_from_metadata(width: i32, height: i32) -> Result<CanvasSize, Workbench
 }
 
 fn open_asset_image(asset: &Asset) -> Result<Img, WorkbenchError> {
-    match &asset.kind {
-        SourceKind::StandaloneImg { path } => Ok(Img::open_file(path)?),
+    let image = match &asset.kind {
+        SourceKind::StandaloneImg { path } => Img::open_file(path)?,
         SourceKind::NpkEntry {
             npk_path,
             entry_index,
@@ -856,9 +946,39 @@ fn open_asset_image(asset: &Asset) -> Result<Img, WorkbenchError> {
                     "NPK entry identity changed: expected '{logical_path}', got '{actual_path}'"
                 )));
             }
-            Ok(Img::open_bytes(&index.read_entry(npk_path, entry)?)?)
+            Img::open_bytes(&index.read_entry(npk_path, entry)?)?
         }
+    };
+    if image.version() != asset.version || image.frame_count() != asset.frame_count {
+        return Err(WorkbenchError::Verification(format!(
+            "source metadata changed for '{}': expected Ver{} with {} frames, got Ver{} with {} frames",
+            asset.display_name,
+            asset.version,
+            asset.frame_count,
+            image.version(),
+            image.frame_count()
+        )));
     }
+    Ok(image)
+}
+
+fn verify_decoded_canvas(
+    asset: &Asset,
+    canvas_width: i32,
+    canvas_height: i32,
+) -> Result<(), WorkbenchError> {
+    let actual = canvas_from_metadata(canvas_width, canvas_height)?;
+    if actual != asset.canvas {
+        return Err(WorkbenchError::Verification(format!(
+            "source canvas changed for '{}': expected {}×{}, got {}×{}",
+            asset.display_name,
+            asset.canvas.width,
+            asset.canvas.height,
+            actual.width,
+            actual.height
+        )));
+    }
+    Ok(())
 }
 
 fn build_output_img(
@@ -1082,7 +1202,10 @@ fn write_plain_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), W
         .create_new(true)
         .write(true)
         .open(&temporary)?;
-    if let Err(error) = file.write_all(json.as_bytes()).and_then(|_| file.sync_all()) {
+    if let Err(error) = file
+        .write_all(json.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
@@ -1164,7 +1287,10 @@ fn draw_source(
             if let Some(recipe) = &item.dye {
                 apply_dye(&mut pixel, recipe);
             }
-            blend_source_over(&mut destination[destination_index..destination_index + 4], pixel);
+            blend_source_over(
+                &mut destination[destination_index..destination_index + 4],
+                pixel,
+            );
         }
     }
     Ok(())
