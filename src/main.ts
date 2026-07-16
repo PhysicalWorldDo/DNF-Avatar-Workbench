@@ -7,7 +7,9 @@ import {
   blockingCanvasItems,
   createEmptyProject,
   exportActionLabel,
+  groupBrowserItemsByNpk,
   moveQueueItem,
+  normalizeNpkSourcePath,
   removeQueueItem,
   updateQueueItem,
   visibleFrameCount,
@@ -82,6 +84,7 @@ let project = createEmptyProject();
 let projectPath = "";
 let dirty = false;
 let npkSources: NpkInspection[] = [];
+const expandedNpkSourceKeys = new Set<string>();
 let selectedBrowserKey = "";
 let selectedAssetId = "";
 let selectedQueueId = "";
@@ -164,10 +167,24 @@ function kindNpkFields(asset: Asset): { npkPath: string; entryIndex: number; log
 
 function browserItems(): BrowserItem[] {
   const items = new Map<string, BrowserItem>();
+  for (const source of npkSources) {
+    for (const entry of source.entries) {
+      const key = `npk:${normalizeNpkSourcePath(source.npkPath)}:${entry.entryIndex}`;
+      items.set(key, {
+        key,
+        name: entry.logicalPath.split("/").pop() ?? entry.logicalPath,
+        path: entry.logicalPath,
+        sourceType: "NPK",
+        slot: inferSlot(entry.logicalPath),
+        npkPath: source.npkPath,
+        entryIndex: entry.entryIndex,
+      });
+    }
+  }
   for (const asset of project.assets) {
     const npk = kindNpkFields(asset);
     const key = npk
-      ? `npk:${npk.npkPath.toLowerCase()}:${npk.entryIndex}`
+      ? `npk:${normalizeNpkSourcePath(npk.npkPath)}:${npk.entryIndex}`
       : `img:${asset.kind.type === "standaloneImg" ? asset.kind.path.toLowerCase() : asset.id}`;
     items.set(key, {
       key,
@@ -179,21 +196,6 @@ function browserItems(): BrowserItem[] {
       npkPath: npk?.npkPath,
       entryIndex: npk?.entryIndex,
     });
-  }
-  for (const source of npkSources) {
-    for (const entry of source.entries) {
-      const key = `npk:${source.npkPath.toLowerCase()}:${entry.entryIndex}`;
-      if (items.has(key)) continue;
-      items.set(key, {
-        key,
-        name: entry.logicalPath.split("/").pop() ?? entry.logicalPath,
-        path: entry.logicalPath,
-        sourceType: "NPK",
-        slot: inferSlot(entry.logicalPath),
-        npkPath: source.npkPath,
-        entryIndex: entry.entryIndex,
-      });
-    }
   }
   return [...items.values()];
 }
@@ -219,37 +221,97 @@ async function ensureBrowserAsset(item: BrowserItem): Promise<Asset> {
   return inspected.asset;
 }
 
+function sourceFileName(path: string): string {
+  const normalized = path.replaceAll("\\", "/");
+  return normalized.split("/").filter(Boolean).pop() ?? path;
+}
+
+function npkSourceName(path: string): string {
+  const key = normalizeNpkSourcePath(path);
+  return npkSources.find((source) => normalizeNpkSourcePath(source.npkPath) === key)?.npkName
+    ?? sourceFileName(path);
+}
+
+function renderAssetCard(item: BrowserItem): string {
+  const asset = assetForBrowserItem(item);
+  const blocked = Boolean(project.canvas && asset &&
+    (asset.canvas.width !== project.canvas.width || asset.canvas.height !== project.canvas.height));
+  const thumbnail = asset ? thumbnails.get(asset.id) : undefined;
+  return `
+    <article class="asset-card ${item.key === selectedBrowserKey ? "selected" : ""} ${blocked ? "blocked" : ""}" data-browser-key="${escapeHtml(item.key)}">
+      <div class="asset-thumb">${thumbnail ? `<img src="${thumbnail}" alt="">` : item.sourceType}</div>
+      <div>
+        <div class="asset-name">${escapeHtml(item.name)}</div>
+        <div class="asset-meta">${asset ? `${asset.frameCount} 帧 · ${asset.canvas.width}×${asset.canvas.height} · Ver${asset.version}` : "按需解析元数据"}</div>
+        <div class="tags"><span class="tag cyan">${escapeHtml(item.slot)}</span><span class="tag">${item.sourceType}</span>${blocked ? `<span class="tag danger">画布不兼容</span>` : ""}</div>
+      </div>
+    </article>`;
+}
+
 function renderAssets(): void {
   const query = el<HTMLInputElement>("asset-search").value.trim().toLowerCase();
   const slot = el<HTMLSelectElement>("slot-filter").value;
-  const items = browserItems().filter((item) => {
+  const allItems = browserItems();
+  const allGroups = groupBrowserItemsByNpk(allItems);
+  const items = allItems.filter((item) => {
     const queryMatches = !query || `${item.name} ${item.path}`.toLowerCase().includes(query);
     const slotMatches = slot === "all" || item.slot === slot;
     return queryMatches && slotMatches;
   });
+  const groups = groupBrowserItemsByNpk(items);
+  const totalByNpk = new Map(allGroups.npkGroups.map((group) => [group.key, group.items.length]));
+  const sourceCount = allGroups.npkGroups.length + allGroups.standaloneItems.length;
   el("asset-count").textContent = `${items.length} 个 IMG`;
-  el("source-count").textContent = `${npkSources.length + project.assets.filter((asset) => asset.kind.type === "standaloneImg").length} 来源`;
-  el("status-sources").textContent = `来源 ${npkSources.length + project.assets.filter((asset) => asset.kind.type === "standaloneImg").length}`;
+  el("source-count").textContent = `${sourceCount} 来源`;
+  el("status-sources").textContent = `来源 ${sourceCount}`;
   const list = el("asset-list");
-  if (!items.length) {
+  if (!allItems.length) {
     list.innerHTML = `<div class="empty-block"><div><strong>空工作台</strong><br>导入 NPK 或独立 IMG 开始</div></div>`;
     return;
   }
-  list.innerHTML = items.map((item) => {
-    const asset = assetForBrowserItem(item);
-    const blocked = Boolean(project.canvas && asset &&
-      (asset.canvas.width !== project.canvas.width || asset.canvas.height !== project.canvas.height));
-    const thumbnail = asset ? thumbnails.get(asset.id) : undefined;
-    return `
-      <article class="asset-card ${item.key === selectedBrowserKey ? "selected" : ""} ${blocked ? "blocked" : ""}" data-browser-key="${escapeHtml(item.key)}">
-        <div class="asset-thumb">${thumbnail ? `<img src="${thumbnail}" alt="">` : item.sourceType}</div>
-        <div>
-          <div class="asset-name">${escapeHtml(item.name)}</div>
-          <div class="asset-meta">${asset ? `${asset.frameCount} 帧 · ${asset.canvas.width}×${asset.canvas.height} · Ver${asset.version}` : "按需解析元数据"}</div>
-          <div class="tags"><span class="tag cyan">${escapeHtml(item.slot)}</span><span class="tag">${item.sourceType}</span>${blocked ? `<span class="tag danger">画布不兼容</span>` : ""}</div>
+  if (!items.length) {
+    list.innerHTML = `<div class="empty-block"><div><strong>没有匹配的 IMG</strong><br>请调整搜索词或部位筛选</div></div>`;
+    return;
+  }
+
+  const sections: string[] = [];
+  if (groups.standaloneItems.length) {
+    sections.push(`
+      <section class="asset-source-section">
+        <div class="asset-source-label">
+          <span>独立 IMG</span>
+          <b>${groups.standaloneItems.length}</b>
         </div>
-      </article>`;
-  }).join("");
+        ${groups.standaloneItems.map(renderAssetCard).join("")}
+      </section>`);
+  }
+  for (const group of groups.npkGroups) {
+    const expanded = expandedNpkSourceKeys.has(group.key);
+    const total = totalByNpk.get(group.key) ?? group.items.length;
+    const countLabel = total === group.items.length
+      ? `${total} 个 IMG`
+      : `匹配 ${group.items.length} / ${total}`;
+    sections.push(`
+      <section class="asset-source-group">
+        <button
+          class="asset-source-toggle"
+          type="button"
+          data-source-toggle="${escapeHtml(group.key)}"
+          aria-expanded="${expanded}"
+          title="${escapeHtml(group.npkPath)}"
+        >
+          <span class="asset-source-chevron">▶</span>
+          <span class="asset-source-icon">NPK</span>
+          <span class="asset-source-copy">
+            <span class="asset-source-name">${escapeHtml(npkSourceName(group.npkPath))}</span>
+            <span class="asset-source-path">${escapeHtml(group.npkPath)}</span>
+          </span>
+          <span class="asset-source-count">${countLabel}</span>
+        </button>
+        ${expanded ? `<div class="asset-source-items">${group.items.map(renderAssetCard).join("")}</div>` : ""}
+      </section>`);
+  }
+  list.innerHTML = sections.join("");
 }
 
 function renderAssetDetail(): void {
@@ -650,6 +712,7 @@ async function openProject(): Promise<void> {
     project = await invoke<Project>("open_project", { path });
     projectPath = path;
     npkSources = [];
+    expandedNpkSourceKeys.clear();
     selectedBrowserKey = "";
     selectedAssetId = "";
     selectedQueueId = project.queue[0]?.instanceId ?? "";
@@ -750,6 +813,7 @@ function attachEvents(): void {
     project = createEmptyProject();
     projectPath = "";
     npkSources = [];
+    expandedNpkSourceKeys.clear();
     selectedBrowserKey = "";
     selectedAssetId = "";
     selectedQueueId = "";
@@ -763,7 +827,16 @@ function attachEvents(): void {
   el("asset-search").addEventListener("input", renderAssets);
   el("slot-filter").addEventListener("change", renderAssets);
   el("asset-list").addEventListener("click", (event) => {
-    const card = (event.target as HTMLElement).closest<HTMLElement>("[data-browser-key]");
+    const target = event.target as HTMLElement;
+    const toggle = target.closest<HTMLElement>("[data-source-toggle]");
+    if (toggle) {
+      const key = toggle.dataset.sourceToggle ?? "";
+      if (expandedNpkSourceKeys.has(key)) expandedNpkSourceKeys.delete(key);
+      else expandedNpkSourceKeys.add(key);
+      renderAssets();
+      return;
+    }
+    const card = target.closest<HTMLElement>("[data-browser-key]");
     if (card) void selectBrowserItem(card.dataset.browserKey ?? "");
   });
   el("queue-list").addEventListener("click", (event) => {
@@ -883,6 +956,7 @@ function attachEvents(): void {
     if (!card) return;
     project = structuredClone(card.project);
     projectPath = "";
+    expandedNpkSourceKeys.clear();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     currentFrame = 0;
     setDirty();

@@ -29,7 +29,10 @@ export function renderAppShell(): string {
           <div class="compose-grid">
             <aside class="panel source-panel">
               <header class="panel-head">
-                <div><strong>源资源库</strong><small id="asset-count">0 个 IMG</small></div>
+                <div>
+                  <strong>源资源库</strong>
+                  <small><span id="asset-count">0 个 IMG</span> · NPK 默认收起</small>
+                </div>
                 <span id="source-count" class="badge">0 来源</span>
               </header>
               <div class="import-row">

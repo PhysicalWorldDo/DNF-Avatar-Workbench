@@ -43,6 +43,51 @@ export type Project = {
 
 export type ExportTarget = "img" | "npk";
 
+export type BrowserSourceItem = {
+  sourceType: "NPK" | "IMG";
+  npkPath?: string;
+};
+
+export type NpkBrowserGroup<T> = {
+  key: string;
+  npkPath: string;
+  items: T[];
+};
+
+export function normalizeNpkSourcePath(path: string): string {
+  return path.trim().replaceAll("\\", "/").toLowerCase();
+}
+
+export function groupBrowserItemsByNpk<T extends BrowserSourceItem>(
+  items: T[],
+): { standaloneItems: T[]; npkGroups: Array<NpkBrowserGroup<T>> } {
+  const standaloneItems: T[] = [];
+  const groups = new Map<string, NpkBrowserGroup<T>>();
+
+  for (const item of items) {
+    if (item.sourceType !== "NPK" || !item.npkPath) {
+      standaloneItems.push(item);
+      continue;
+    }
+    const key = normalizeNpkSourcePath(item.npkPath);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      groups.set(key, {
+        key,
+        npkPath: item.npkPath,
+        items: [item],
+      });
+    }
+  }
+
+  return {
+    standaloneItems,
+    npkGroups: [...groups.values()],
+  };
+}
+
 export function createEmptyProject(): Project {
   return {
     schemaVersion: 1,
