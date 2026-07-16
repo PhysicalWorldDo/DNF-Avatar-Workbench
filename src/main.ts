@@ -1476,6 +1476,7 @@ function attachEvents(): void {
   el("queue-list").addEventListener("lostpointercapture", () => {
     if (!queuePointerDrag) return;
     queuePointerDrag = null;
+    suppressQueueClick = false;
     clearQueueDragStyles();
   });
   el("clear-queue").addEventListener("click", () => {
