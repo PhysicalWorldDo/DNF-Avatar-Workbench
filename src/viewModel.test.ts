@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addAssetToLibrary,
   addAssetToQueue,
+  classifyImportPaths,
   createEmptyProject,
   exportActionLabel,
   frameRangeLabel,
@@ -135,5 +136,20 @@ assert.deepEqual(
   ]);
   assert.deepEqual(grouped.npkGroups[1].items.map((item) => item.key), ["second-a"]);
 }
+
+assert.deepEqual(
+  classifyImportPaths([
+    "E:\\packs\\one.npk",
+    "E:/packs/TWO.NPK",
+    "E:\\imgs\\coat.img",
+    "e:/imgs/COAT.img",
+    "E:\\notes.txt",
+  ]),
+  {
+    npkPaths: ["E:\\packs\\one.npk", "E:/packs/TWO.NPK"],
+    imgPaths: ["E:\\imgs\\coat.img"],
+    unsupportedPaths: ["E:\\notes.txt"],
+  },
+);
 
 console.log("viewModel tests passed");

@@ -1,8 +1,8 @@
 use std::fs;
 
 use avatar_workbench_core::{
-    export_img_file, export_npk_file, inspect_npk, inspect_npk_entry, inspect_standalone_img,
-    load_asset_frame_page, FramePolicy, Project, QueueItem,
+    export_img_file, export_npk_file, inspect_npk, inspect_npk_assets, inspect_npk_entry,
+    inspect_standalone_img, load_asset_frame_page, FramePolicy, Project, QueueItem,
 };
 use dnf_assets::NpkEntryIndex;
 use dnflib::{compiled_source_dir, Compression, ImageFormat, Img, ImgBuilder, NpkBuilder};
@@ -35,6 +35,55 @@ fn sample_img_bytes() -> Vec<u8> {
             Compression::Zlib,
         )
         .expect("second frame");
+    builder.save_to_vec().expect("IMG bytes")
+}
+
+fn transparent_then_visible_img_bytes() -> Vec<u8> {
+    let mut builder = ImgBuilder::new().expect("IMG builder");
+    builder
+        .add_frame_rgba(
+            &[0; 8],
+            2,
+            1,
+            0,
+            0,
+            2,
+            1,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("transparent frame");
+    builder
+        .add_frame_rgba(
+            &[255, 0, 0, 255, 0, 255, 0, 255],
+            2,
+            1,
+            0,
+            0,
+            2,
+            1,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("visible frame");
+    builder.save_to_vec().expect("IMG bytes")
+}
+
+fn transparent_img_bytes() -> Vec<u8> {
+    let mut builder = ImgBuilder::new().expect("IMG builder");
+    builder
+        .add_frame_rgba(
+            &[0; 8],
+            2,
+            1,
+            0,
+            0,
+            2,
+            1,
+            ImageFormat::Argb8888,
+            Compression::Zlib,
+        )
+        .expect("transparent frame");
     builder.save_to_vec().expect("IMG bytes")
 }
 
@@ -103,7 +152,32 @@ fn standalone_img_can_be_inspected_without_bundled_data() {
     assert_eq!(inspected.asset.canvas.height, 1);
     assert!(inspected
         .thumbnail_data_url
+        .as_deref()
+        .expect("visible thumbnail")
         .starts_with("data:image/png;base64,"));
+    assert_eq!(inspected.thumbnail_frame_index, Some(0));
+}
+
+#[test]
+fn thumbnail_uses_first_frame_with_visible_pixels() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("visible-after-placeholder.img");
+    fs::write(&img_path, transparent_then_visible_img_bytes()).expect("write IMG fixture");
+
+    let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
+    assert_eq!(inspected.thumbnail_frame_index, Some(1));
+    assert!(inspected.thumbnail_data_url.is_some());
+}
+
+#[test]
+fn all_transparent_img_has_no_thumbnail() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("transparent.img");
+    fs::write(&img_path, transparent_img_bytes()).expect("write IMG fixture");
+
+    let inspected = inspect_standalone_img(&img_path).expect("inspect IMG");
+    assert_eq!(inspected.thumbnail_frame_index, None);
+    assert_eq!(inspected.thumbnail_data_url, None);
 }
 
 #[test]
@@ -151,6 +225,33 @@ fn npk_index_lists_only_img_entries_and_selected_entry_is_inspected() {
         inspect_npk_entry(&npk_path, inspection.entries[0].entry_index).expect("inspect IMG");
     assert_eq!(selected.asset.frame_count, 2);
     assert_eq!(selected.asset.logical_path, "sprite/avatar/coat.img");
+}
+
+#[test]
+fn npk_batch_parses_all_img_entries_and_reports_progress_without_stopping_on_errors() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let npk_path = directory.path().join("batch.npk");
+    let mut npk = NpkBuilder::new().expect("NPK builder");
+    npk.add_entry(
+        "sprite/avatar/visible.img",
+        &transparent_then_visible_img_bytes(),
+    )
+    .expect("visible IMG entry");
+    npk.add_entry("sprite/avatar/broken.img", b"not an IMG")
+        .expect("broken IMG entry");
+    npk.save_file(&npk_path, true).expect("save NPK");
+
+    let mut progress = Vec::new();
+    let batch = inspect_npk_assets(&npk_path, |completed, total| {
+        progress.push((completed, total));
+    })
+    .expect("batch inspect NPK");
+
+    assert_eq!(batch.inspection.entries.len(), 2);
+    assert_eq!(batch.assets.len(), 1);
+    assert_eq!(batch.errors.len(), 1);
+    assert_eq!(batch.assets[0].thumbnail_frame_index, Some(1));
+    assert_eq!(progress, vec![(1, 2), (2, 2)]);
 }
 
 #[test]

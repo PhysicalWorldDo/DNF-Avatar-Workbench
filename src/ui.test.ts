@@ -20,6 +20,12 @@ for (const text of [
   assert.ok(html.includes(text), `missing UI contract text: ${text}`);
 }
 
+assert.equal((html.match(/data-import="npk"/g) ?? []).length, 1);
+assert.equal((html.match(/data-import="img"/g) ?? []).length, 1);
+assert.ok(html.includes('id="import-progress"'));
+assert.ok(html.includes('id="file-drop-overlay"'));
+assert.ok(html.includes("拖入一个或多个 NPK / IMG"));
+
 assert.deepEqual(hexToRgb("#8b67e8"), [139, 103, 232]);
 assert.equal(hexToRgb("bad"), null);
 
