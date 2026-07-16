@@ -1,0 +1,152 @@
+export type CanvasSize = { width: number; height: number };
+
+export type SourceKind =
+  | { type: "standaloneImg"; path: string }
+  | { type: "npkEntry"; npkPath: string; entryIndex: number; logicalPath: string };
+
+export type Asset = {
+  id: string;
+  displayName: string;
+  logicalPath: string;
+  slot: string;
+  kind: SourceKind;
+  frameCount: number;
+  canvas: CanvasSize;
+  version: number;
+};
+
+export type DyeRecipe = {
+  color: [number, number, number];
+  strength: number;
+};
+
+export type QueueItem = {
+  instanceId: string;
+  assetId: string;
+  visible: boolean;
+  locked: boolean;
+  slot: string;
+  offsetX: number;
+  offsetY: number;
+  framePolicy: "transparentAfterEnd" | "holdLast" | "loop";
+  dye: DyeRecipe | null;
+};
+
+export type Project = {
+  schemaVersion: number;
+  projectId: string;
+  projectName: string;
+  assets: Asset[];
+  queue: QueueItem[];
+  canvas: CanvasSize | null;
+};
+
+export type ExportTarget = "img" | "npk";
+
+export function createEmptyProject(): Project {
+  return {
+    schemaVersion: 1,
+    projectId: makeId("project"),
+    projectName: "未命名拼合",
+    assets: [],
+    queue: [],
+    canvas: null,
+  };
+}
+
+export function addAssetToLibrary(project: Project, asset: Asset): Project {
+  const existing = project.assets.findIndex((entry) => entry.id === asset.id);
+  const assets = [...project.assets];
+  if (existing >= 0) assets[existing] = asset;
+  else assets.push(asset);
+  return {
+    ...project,
+    assets,
+    canvas: project.canvas ?? { ...asset.canvas },
+  };
+}
+
+export function addAssetToQueue(project: Project, assetId: string): Project {
+  if (project.queue.some((item) => item.assetId === assetId)) return project;
+  const asset = project.assets.find((entry) => entry.id === assetId);
+  if (!asset) return project;
+  const item: QueueItem = {
+    instanceId: makeId("layer"),
+    assetId,
+    visible: true,
+    locked: false,
+    slot: asset.slot,
+    offsetX: 0,
+    offsetY: 0,
+    framePolicy: "transparentAfterEnd",
+    dye: null,
+  };
+  return { ...project, queue: [item, ...project.queue] };
+}
+
+export function moveQueueItem(
+  project: Project,
+  instanceId: string,
+  direction: "up" | "down",
+): Project {
+  const index = project.queue.findIndex((item) => item.instanceId === instanceId);
+  if (index < 0) return project;
+  const target = direction === "up" ? index - 1 : index + 1;
+  if (target < 0 || target >= project.queue.length) return project;
+  const queue = [...project.queue];
+  [queue[index], queue[target]] = [queue[target], queue[index]];
+  return { ...project, queue };
+}
+
+export function removeQueueItem(project: Project, instanceId: string): Project {
+  return {
+    ...project,
+    queue: project.queue.filter((item) => item.instanceId !== instanceId),
+  };
+}
+
+export function updateQueueItem(
+  project: Project,
+  instanceId: string,
+  update: Partial<QueueItem>,
+): Project {
+  return {
+    ...project,
+    queue: project.queue.map((item) =>
+      item.instanceId === instanceId ? { ...item, ...update, instanceId: item.instanceId } : item,
+    ),
+  };
+}
+
+export function exportActionLabel(target: ExportTarget): string {
+  return target === "img" ? "导出一个 IMG" : "导出单 IMG NPK";
+}
+
+export function visibleFrameCount(project: Project): number {
+  const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
+  return project.queue
+    .filter((item) => item.visible)
+    .reduce((maximum, item) => Math.max(maximum, assetMap.get(item.assetId)?.frameCount ?? 0), 0);
+}
+
+export function blockingCanvasItems(project: Project): QueueItem[] {
+  if (!project.canvas) return [];
+  const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
+  return project.queue.filter((item) => {
+    if (!item.visible) return false;
+    const asset = assetMap.get(item.assetId);
+    return (
+      !asset ||
+      asset.canvas.width !== project.canvas?.width ||
+      asset.canvas.height !== project.canvas?.height
+    );
+  });
+}
+
+function makeId(prefix: string): string {
+  const random =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${random}`;
+}
+
