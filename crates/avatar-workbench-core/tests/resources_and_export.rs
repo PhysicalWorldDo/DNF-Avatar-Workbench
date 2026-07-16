@@ -38,7 +38,7 @@ fn sample_img_bytes() -> Vec<u8> {
     builder.save_to_vec().expect("IMG bytes")
 }
 
-fn missing_canvas_img_bytes() -> Vec<u8> {
+fn positioned_img_bytes(canvas_width: i32, canvas_height: i32) -> Vec<u8> {
     fn push_i32(bytes: &mut Vec<u8>, value: i32) {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -56,10 +56,14 @@ fn missing_canvas_img_bytes() -> Vec<u8> {
     push_i32(&mut bytes, 4);
     push_i32(&mut bytes, 5);
     push_i32(&mut bytes, 7);
-    push_i32(&mut bytes, 0);
-    push_i32(&mut bytes, 0);
+    push_i32(&mut bytes, canvas_width);
+    push_i32(&mut bytes, canvas_height);
     bytes.extend_from_slice(&[0xff, 0xff, 0x00, 0x00]);
     bytes
+}
+
+fn missing_canvas_img_bytes() -> Vec<u8> {
+    positioned_img_bytes(0, 0)
 }
 
 fn queue_item(asset_id: &str) -> QueueItem {
@@ -116,6 +120,16 @@ fn missing_declared_canvas_is_inferred_from_frame_geometry() {
         load_asset_frame_page(&inspected.asset, 0, 1).expect("preview inferred-canvas frame");
     assert_eq!(page.frames[0].canvas_width, 7);
     assert_eq!(page.frames[0].canvas_height, 8);
+}
+
+#[test]
+fn negative_declared_canvas_is_rejected_as_invalid_metadata() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let img_path = directory.path().join("negative-canvas.img");
+    fs::write(&img_path, positioned_img_bytes(-1, 0)).expect("write IMG fixture");
+
+    let error = inspect_standalone_img(&img_path).expect_err("negative canvas must remain invalid");
+    assert!(error.to_string().contains("overflow"));
 }
 
 #[test]
