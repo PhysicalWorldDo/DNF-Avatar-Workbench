@@ -366,13 +366,14 @@ function renderQueue(): void {
         <span class="drag-mark">⠿</span>
         <div>
           <div class="queue-name">${escapeHtml(asset?.displayName ?? "资源缺失")}</div>
-          <div class="queue-meta">${escapeHtml(item.slot)} · ${asset?.frameCount ?? 0} 帧 · ${item.dye ? "已染色" : "原色"}</div>
+          <div class="queue-meta">${escapeHtml(item.slot)} · ${asset?.frameCount ?? 0} 帧 · ${item.dye ? "已染色" : "原色"}${item.locked ? " · 已锁定" : ""}</div>
         </div>
         <div class="queue-actions">
-          <button data-queue-action="toggle">${item.visible ? "◉" : "○"}</button>
-          <button data-queue-action="remove">×</button>
-          <button data-queue-action="up" ${index === 0 ? "disabled" : ""}>↑</button>
-          <button data-queue-action="down" ${index === project.queue.length - 1 ? "disabled" : ""}>↓</button>
+          <button data-queue-action="toggle" title="${item.visible ? "隐藏图层" : "显示图层"}">${item.visible ? "◉" : "○"}</button>
+          <button data-queue-action="lock" title="${item.locked ? "解锁图层" : "锁定图层"}">${item.locked ? "🔒" : "🔓"}</button>
+          <button data-queue-action="remove" ${item.locked ? "disabled" : ""} title="移除图层">×</button>
+          <button data-queue-action="up" ${index === 0 || item.locked || project.queue[index - 1]?.locked ? "disabled" : ""} title="向前移动">↑</button>
+          <button data-queue-action="down" ${index === project.queue.length - 1 || item.locked || project.queue[index + 1]?.locked ? "disabled" : ""} title="向后移动">↓</button>
         </div>
       </article>`;
   }).join("");
@@ -387,17 +388,19 @@ function renderProperties(): void {
     return;
   }
   const slots = ["皮肤","帽子","头发","脸部","胸部","上衣","腰带","裤子","鞋子","武器","未分类"];
+  const disabled = item.locked ? "disabled" : "";
   el("property-form").innerHTML = `
     <label class="full">资源<input value="${escapeHtml(asset.displayName)}" readonly></label>
-    <label>时装部位<select id="property-slot">${slots.map((slot) => `<option ${item.slot === slot ? "selected" : ""}>${slot}</option>`).join("")}</select></label>
-    <label>帧不足策略<select id="property-frame-policy">
+    ${item.locked ? `<div class="callout full">此图层已锁定。请先在队列中解锁，再修改属性、染色、排序或移除。</div>` : ""}
+    <label>时装部位<select id="property-slot" ${disabled}>${slots.map((slot) => `<option ${item.slot === slot ? "selected" : ""}>${slot}</option>`).join("")}</select></label>
+    <label>帧不足策略<select id="property-frame-policy" ${disabled}>
       <option value="transparentAfterEnd" ${item.framePolicy === "transparentAfterEnd" ? "selected" : ""}>超出后透明</option>
       <option value="holdLast" ${item.framePolicy === "holdLast" ? "selected" : ""}>保持最后一帧</option>
       <option value="loop" ${item.framePolicy === "loop" ? "selected" : ""}>循环</option>
     </select></label>
-    <label>X 修正<input id="property-x" type="number" value="${item.offsetX}"></label>
-    <label>Y 修正<input id="property-y" type="number" value="${item.offsetY}"></label>
-    <div class="actions"><button id="property-dye" class="purple">进入染色</button><button id="property-remove" class="danger">从队列移除</button></div>`;
+    <label>X 修正<input id="property-x" type="number" value="${item.offsetX}" ${disabled}></label>
+    <label>Y 修正<input id="property-y" type="number" value="${item.offsetY}" ${disabled}></label>
+    <div class="actions"><button id="property-dye" class="purple" ${disabled}>进入染色</button><button id="property-remove" class="danger" ${disabled}>从队列移除</button></div>`;
   el<HTMLSelectElement>("property-slot").addEventListener("change", (event) => updateSelected({ slot: (event.target as HTMLSelectElement).value }));
   el<HTMLSelectElement>("property-frame-policy").addEventListener("change", (event) =>
     updateSelected({ framePolicy: (event.target as HTMLSelectElement).value as QueueItem["framePolicy"] }));
@@ -419,7 +422,12 @@ function updateSelected(update: Partial<QueueItem>): void {
 
 function removeSelectedQueueItem(): void {
   if (!selectedQueueId) return;
-  project = removeQueueItem(project, selectedQueueId);
+  const next = removeQueueItem(project, selectedQueueId);
+  if (next === project) {
+    toast("图层已锁定，请先解锁。");
+    return;
+  }
+  project = next;
   selectedQueueId = project.queue[0]?.instanceId ?? "";
   setDirty();
   renderAll();
@@ -486,9 +494,9 @@ async function refreshPreview(target: "main" | "dye", generation: number): Promi
 function affectedDyeItems(): QueueItem[] {
   const selected = project.queue.find((item) => item.instanceId === selectedDyeInstance) ?? project.queue[0];
   if (!selected) return [];
-  if (dyeScope === "all") return project.queue.filter((item) => item.visible);
-  if (dyeScope === "slot") return project.queue.filter((item) => item.visible && item.slot === selected.slot);
-  return project.queue.filter((item) => item.visible && item.instanceId === selected.instanceId);
+  if (dyeScope === "all") return project.queue.filter((item) => item.visible && !item.locked);
+  if (dyeScope === "slot") return project.queue.filter((item) => item.visible && !item.locked && item.slot === selected.slot);
+  return project.queue.filter((item) => item.visible && !item.locked && item.instanceId === selected.instanceId);
 }
 
 function pendingDye(): QueueItem["dye"] {
@@ -744,17 +752,25 @@ function attachEvents(): void {
     selectedQueueId = instanceId;
     const action = (event.target as HTMLElement).closest<HTMLElement>("[data-queue-action]")?.dataset.queueAction;
     const item = project.queue.find((entry) => entry.instanceId === instanceId);
+    const before = project;
     if (action === "toggle" && item) project = updateQueueItem(project, instanceId, { visible: !item.visible });
+    else if (action === "lock" && item) project = updateQueueItem(project, instanceId, { locked: !item.locked });
     else if (action === "remove") project = removeQueueItem(project, instanceId);
     else if (action === "up") project = moveQueueItem(project, instanceId, "up");
     else if (action === "down") project = moveQueueItem(project, instanceId, "down");
-    if (action) setDirty();
+    if (action && project !== before) setDirty();
+    else if (action && item?.locked && action !== "toggle" && action !== "lock") toast("图层已锁定，请先解锁。");
     renderAll();
   });
   el("clear-queue").addEventListener("click", () => {
-    if (project.queue.length && !confirm("清空拼合队列？源资源库不会被删除。")) return;
-    project = { ...project, queue: [] };
-    selectedQueueId = "";
+    const removable = project.queue.filter((item) => !item.locked);
+    if (!removable.length) {
+      if (project.queue.length) toast("队列中的图层均已锁定。");
+      return;
+    }
+    if (!confirm(`移除 ${removable.length} 个未锁定图层？源资源库不会被删除。`)) return;
+    project = { ...project, queue: project.queue.filter((item) => item.locked) };
+    selectedQueueId = project.queue[0]?.instanceId ?? "";
     setDirty();
     renderAll();
   });
@@ -879,4 +895,3 @@ attachEvents();
 renderAll();
 setDirty(false);
 setStatus("空工作台；不会自动加载历史数据");
-

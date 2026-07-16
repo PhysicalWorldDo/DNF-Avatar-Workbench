@@ -91,14 +91,18 @@ export function moveQueueItem(
 ): Project {
   const index = project.queue.findIndex((item) => item.instanceId === instanceId);
   if (index < 0) return project;
+  if (project.queue[index].locked) return project;
   const target = direction === "up" ? index - 1 : index + 1;
   if (target < 0 || target >= project.queue.length) return project;
+  if (project.queue[target].locked) return project;
   const queue = [...project.queue];
   [queue[index], queue[target]] = [queue[target], queue[index]];
   return { ...project, queue };
 }
 
 export function removeQueueItem(project: Project, instanceId: string): Project {
+  const item = project.queue.find((entry) => entry.instanceId === instanceId);
+  if (!item || item.locked) return project;
   return {
     ...project,
     queue: project.queue.filter((item) => item.instanceId !== instanceId),
@@ -110,6 +114,12 @@ export function updateQueueItem(
   instanceId: string,
   update: Partial<QueueItem>,
 ): Project {
+  const current = project.queue.find((item) => item.instanceId === instanceId);
+  if (!current) return project;
+  const safeLockedUpdate = Object.keys(update).every(
+    (key) => key === "locked" || key === "visible",
+  );
+  if (current.locked && !safeLockedUpdate) return project;
   return {
     ...project,
     queue: project.queue.map((item) =>
@@ -149,4 +159,3 @@ function makeId(prefix: string): string {
     `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   return `${prefix}-${random}`;
 }
-
