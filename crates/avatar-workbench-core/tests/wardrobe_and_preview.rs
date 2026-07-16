@@ -3,7 +3,7 @@ use std::fs;
 use avatar_workbench_core::{
     delete_wardrobe_card, load_asset_frame_page, load_wardrobe, preview_project_frame,
     save_wardrobe_card, smoke_test, wardrobe_path_from_executable, CanvasSize, FramePolicy,
-    Project, QueueItem, WardrobeCard,
+    Project, QueueItem, SourceKind, WardrobeCard,
 };
 use dnflib::{Compression, ImageFormat, ImgBuilder};
 
@@ -81,6 +81,16 @@ fn frame_page_and_composed_preview_return_png_data_urls() {
         height: 1,
     });
     project.assets.push(inspected.asset.clone());
+    let mut unused_missing_asset = inspected.asset.clone();
+    unused_missing_asset.id = "unused-preview-source".into();
+    unused_missing_asset.kind = SourceKind::StandaloneImg {
+        path: directory
+            .path()
+            .join("unused-preview-source.img")
+            .display()
+            .to_string(),
+    };
+    project.assets.push(unused_missing_asset);
     project.queue.push(QueueItem {
         instance_id: "preview-layer".into(),
         asset_id: inspected.asset.id.clone(),
