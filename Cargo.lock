@@ -652,18 +652,11 @@ dependencies = [
 
 [[package]]
 name = "dnflib"
-version = "1.0.0"
-dependencies = [
- "dnflib-sys",
- "encoding_rs",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "dnflib-sys"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "cc",
+ "encoding_rs",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
