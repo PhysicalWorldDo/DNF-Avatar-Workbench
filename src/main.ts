@@ -129,6 +129,16 @@ let draggedQueueId = "";
 const thumbnails = new Map<string, string>();
 const assetImportErrors = new Map<string, string>();
 
+function resetSourceSessionState(): void {
+  npkSources = [];
+  expandedNpkSourceKeys.clear();
+  selectedBrowserKey = "";
+  selectedAssetId = "";
+  activeNpkImportPath = "";
+  thumbnails.clear();
+  assetImportErrors.clear();
+}
+
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
   if (!node) throw new Error(`missing #${id}`);
@@ -1173,10 +1183,7 @@ async function openProject(): Promise<void> {
   try {
     project = recomputeProjectCanvas(await invoke<Project>("open_project", { path }));
     projectPath = path;
-    npkSources = [];
-    expandedNpkSourceKeys.clear();
-    selectedBrowserKey = "";
-    selectedAssetId = "";
+    resetSourceSessionState();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     selectedDyeInstance = selectedQueueId;
     invalidateDyeDraftContext();
@@ -1277,10 +1284,7 @@ function attachEvents(): void {
     if (dirty && !confirm("当前项目有未保存修改，仍要新建吗？")) return;
     project = createEmptyProject();
     projectPath = "";
-    npkSources = [];
-    expandedNpkSourceKeys.clear();
-    selectedBrowserKey = "";
-    selectedAssetId = "";
+    resetSourceSessionState();
     selectedQueueId = "";
     selectedDyeInstance = "";
     invalidateDyeDraftContext();
@@ -1563,7 +1567,7 @@ function attachEvents(): void {
     if (!card) return;
     project = recomputeProjectCanvas(structuredClone(card.project));
     projectPath = "";
-    expandedNpkSourceKeys.clear();
+    resetSourceSessionState();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     selectedDyeInstance = selectedQueueId;
     invalidateDyeDraftContext();
