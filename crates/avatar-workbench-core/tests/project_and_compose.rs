@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use avatar_workbench_core::{
-    compose_frames, validate_project, Asset, CanvasSize, DyeColorOverride, DyeRecipe,
-    FramePolicy, Project, QueueItem, SourceFrame, SourceKind,
+    compose_frames, validate_project, Asset, CanvasSize, DyeColorOverride, DyeRecipe, FramePolicy,
+    Project, QueueItem, SourceFrame, SourceKind,
 };
 
 fn asset(id: &str, frame_count: usize, canvas: CanvasSize) -> Asset {
@@ -256,4 +256,33 @@ fn exact_dye_override_only_changes_matching_rgba_and_general_dye_preserves_alpha
     assert_eq!(&output[0].pixels[..4], &[1, 2, 3, 64]);
     assert_eq!(output[0].pixels[7], 96);
     assert_ne!(&output[0].pixels[4..7], &[40, 50, 60]);
+}
+
+#[test]
+fn legacy_two_field_dye_recipe_opens_with_safe_adjustment_defaults() {
+    let json = r#"{
+      "schemaVersion": 1,
+      "projectId": "legacy-dye",
+      "projectName": "legacy dye",
+      "assets": [],
+      "queue": [{
+        "instanceId": "layer",
+        "assetId": "missing",
+        "visible": false,
+        "locked": false,
+        "slot": "未分类",
+        "offsetX": 0,
+        "offsetY": 0,
+        "framePolicy": "transparentAfterEnd",
+        "dye": { "color": [45, 212, 191], "strength": 0.72 }
+      }],
+      "canvas": null
+    }"#;
+
+    let project = Project::from_json(json).expect("open legacy dye recipe");
+    let dye = project.queue[0].dye.as_ref().expect("legacy dye");
+    assert!(dye.preserve_luminance);
+    assert!(dye.exact_overrides.is_empty());
+    assert_eq!(dye.brightness, 0);
+    assert_eq!(dye.contrast, 0);
 }

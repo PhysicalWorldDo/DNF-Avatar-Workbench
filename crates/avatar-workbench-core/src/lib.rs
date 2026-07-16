@@ -91,9 +91,34 @@ pub enum FramePolicy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DyeColorOverride {
+    pub source: [u8; 4],
+    pub target: [u8; 4],
+}
+
+fn default_preserve_luminance() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DyeRecipe {
     pub color: [u8; 3],
     pub strength: f32,
+    #[serde(default)]
+    pub brightness: i16,
+    #[serde(default)]
+    pub hue: i16,
+    #[serde(default)]
+    pub saturation: i16,
+    #[serde(default)]
+    pub lightness: i16,
+    #[serde(default)]
+    pub contrast: i16,
+    #[serde(default = "default_preserve_luminance")]
+    pub preserve_luminance: bool,
+    #[serde(default)]
+    pub exact_overrides: Vec<DyeColorOverride>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -192,6 +217,13 @@ pub struct AssetInspection {
     pub asset: Asset,
     pub thumbnail_data_url: Option<String>,
     pub thumbnail_frame_index: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DyeColorBlock {
+    pub source: [u8; 4],
+    pub pixel_count: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -736,6 +768,43 @@ pub fn load_asset_frame_page(
         start_index,
         frames,
     })
+}
+
+pub fn inspect_asset_color_blocks(asset: &Asset) -> Result<Vec<DyeColorBlock>, WorkbenchError> {
+    let image = open_asset_image(asset)?;
+    for frame_index in 0..image.frame_count() {
+        let decoded = image.decode_rgba(frame_index)?;
+        verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
+        let mut counts = HashMap::<[u8; 4], u64>::new();
+        for pixel in decoded.pixels.chunks_exact(4) {
+            if pixel[3] == 0 {
+                continue;
+            }
+            let rgba = [pixel[0], pixel[1], pixel[2], pixel[3]];
+            counts
+                .entry(rgba)
+                .and_modify(|count| *count = count.saturating_add(1))
+                .or_insert(1);
+        }
+        if counts.is_empty() {
+            continue;
+        }
+        let mut blocks = counts
+            .into_iter()
+            .map(|(source, pixel_count)| DyeColorBlock {
+                source,
+                pixel_count,
+            })
+            .collect::<Vec<_>>();
+        blocks.sort_by(|left, right| {
+            right
+                .pixel_count
+                .cmp(&left.pixel_count)
+                .then_with(|| left.source.cmp(&right.source))
+        });
+        return Ok(blocks);
+    }
+    Ok(Vec::new())
 }
 
 pub fn preview_project_frame(
@@ -1417,15 +1486,110 @@ fn apply_dye(pixel: &mut [u8; 4], recipe: &DyeRecipe) {
     if pixel[3] == 0 {
         return;
     }
-    let strength = recipe.strength.clamp(0.0, 1.0);
-    let luminance =
-        (u16::from(pixel[0]) * 54 + u16::from(pixel[1]) * 183 + u16::from(pixel[2]) * 19) / 256;
-    for (channel, target) in pixel[..3].iter_mut().zip(recipe.color) {
-        let dyed = (u16::from(target) * luminance / 255) as f32;
-        *channel = (f32::from(*channel) + (dyed - f32::from(*channel)) * strength)
-            .round()
-            .clamp(0.0, 255.0) as u8;
+    if let Some(exact) = recipe
+        .exact_overrides
+        .iter()
+        .find(|exact| exact.source == *pixel)
+    {
+        *pixel = exact.target;
+        return;
     }
+
+    let mut output = [pixel[0], pixel[1], pixel[2]];
+    let strength = recipe.strength.clamp(0.0, 1.0);
+    if strength > 0.0 {
+        let source_hsl = rgb_to_hsl(output);
+        let target_hsl = rgb_to_hsl(recipe.color);
+        let colorized = hsl_to_rgb((
+            target_hsl.0,
+            target_hsl.1.max(source_hsl.1 * 0.35),
+            if recipe.preserve_luminance {
+                source_hsl.2
+            } else {
+                target_hsl.2
+            },
+        ));
+        output = mix_rgb(output, colorized, strength);
+    }
+
+    let tuned = rgb_to_hsl(output);
+    output = hsl_to_rgb((
+        tuned.0 + f32::from(recipe.hue.clamp(-180, 180)),
+        tuned.1 + f32::from(recipe.saturation.clamp(-100, 100)),
+        tuned.2
+            + f32::from(recipe.lightness.clamp(-100, 100))
+            + f32::from(recipe.brightness.clamp(-100, 100)),
+    ));
+    let contrast = 1.0 + f32::from(recipe.contrast.clamp(-100, 100)) / 100.0;
+    for (channel, value) in pixel[..3].iter_mut().zip(output) {
+        *channel = channel_value((f32::from(value) - 128.0) * contrast + 128.0);
+    }
+}
+
+fn rgb_to_hsl(rgb: [u8; 3]) -> (f32, f32, f32) {
+    let red = f32::from(rgb[0]) / 255.0;
+    let green = f32::from(rgb[1]) / 255.0;
+    let blue = f32::from(rgb[2]) / 255.0;
+    let maximum = red.max(green).max(blue);
+    let minimum = red.min(green).min(blue);
+    let delta = maximum - minimum;
+    let mut hue = if delta <= f32::EPSILON {
+        0.0
+    } else if (maximum - red).abs() <= f32::EPSILON {
+        60.0 * ((green - blue) / delta).rem_euclid(6.0)
+    } else if (maximum - green).abs() <= f32::EPSILON {
+        60.0 * (((blue - red) / delta) + 2.0)
+    } else {
+        60.0 * (((red - green) / delta) + 4.0)
+    };
+    hue = hue.rem_euclid(360.0);
+    let lightness = (maximum + minimum) / 2.0;
+    let saturation = if delta <= f32::EPSILON {
+        0.0
+    } else {
+        delta / (1.0 - (2.0 * lightness - 1.0).abs())
+    };
+    (hue, saturation * 100.0, lightness * 100.0)
+}
+
+fn hsl_to_rgb(hsl: (f32, f32, f32)) -> [u8; 3] {
+    let hue = hsl.0.rem_euclid(360.0);
+    let saturation = hsl.1.clamp(0.0, 100.0) / 100.0;
+    let lightness = hsl.2.clamp(0.0, 100.0) / 100.0;
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let x = chroma * (1.0 - ((hue / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let offset = lightness - chroma / 2.0;
+    let channels = if hue < 60.0 {
+        [chroma, x, 0.0]
+    } else if hue < 120.0 {
+        [x, chroma, 0.0]
+    } else if hue < 180.0 {
+        [0.0, chroma, x]
+    } else if hue < 240.0 {
+        [0.0, x, chroma]
+    } else if hue < 300.0 {
+        [x, 0.0, chroma]
+    } else {
+        [chroma, 0.0, x]
+    };
+    [
+        channel_value((channels[0] + offset) * 255.0),
+        channel_value((channels[1] + offset) * 255.0),
+        channel_value((channels[2] + offset) * 255.0),
+    ]
+}
+
+fn mix_rgb(left: [u8; 3], right: [u8; 3], amount: f32) -> [u8; 3] {
+    let ratio = amount.clamp(0.0, 1.0);
+    [
+        channel_value(f32::from(left[0]) + (f32::from(right[0]) - f32::from(left[0])) * ratio),
+        channel_value(f32::from(left[1]) + (f32::from(right[1]) - f32::from(left[1])) * ratio),
+        channel_value(f32::from(left[2]) + (f32::from(right[2]) - f32::from(left[2])) * ratio),
+    ]
+}
+
+fn channel_value(value: f32) -> u8 {
+    value.round().clamp(0.0, 255.0) as u8
 }
 
 fn blend_source_over(destination: &mut [u8], source: [u8; 4]) {
