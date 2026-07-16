@@ -11,6 +11,7 @@ import {
   removeQueueItem,
   updateQueueItem,
   visibleFrameCount,
+  wardrobeGroupOptions,
   type Asset,
   type ExportTarget,
   type Project,
@@ -546,6 +547,20 @@ async function loadWardrobe(): Promise<void> {
 }
 
 function renderWardrobe(): void {
+  const groups = wardrobeGroupOptions(wardrobeStore.cards);
+  if (
+    wardrobeGroup !== "all" &&
+    wardrobeGroup !== "favorite" &&
+    !groups.includes(wardrobeGroup)
+  ) {
+    wardrobeGroup = "all";
+  }
+  el("wardrobe-group-list").innerHTML = `
+    <button class="group-button ${wardrobeGroup === "all" ? "active" : ""}" data-group="all">全部方案</button>
+    <button class="group-button ${wardrobeGroup === "favorite" ? "active" : ""}" data-group="favorite">收藏</button>
+    ${groups.map((group) => `
+      <button class="group-button ${wardrobeGroup === group ? "active" : ""}" data-group="${escapeHtml(group)}">${escapeHtml(group)}</button>
+    `).join("")}`;
   const query = el<HTMLInputElement>("wardrobe-search").value.trim().toLowerCase();
   const cards = wardrobeStore.cards.filter((card) => {
     const groupMatches = wardrobeGroup === "all" || (wardrobeGroup === "favorite" ? card.favorite : card.group === wardrobeGroup);
@@ -561,9 +576,15 @@ function renderWardrobe(): void {
     </article>`).join("") : `<div class="empty-block" style="grid-column:1/-1">没有橱窗方案</div>`;
   const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
   el("wardrobe-health").textContent = card ? "普通 JSON · 源引用按需验证" : "未选择";
+  el<HTMLButtonElement>("restore-wardrobe").disabled = !card;
+  el<HTMLButtonElement>("favorite-wardrobe").disabled = !card;
+  el<HTMLButtonElement>("rename-wardrobe").disabled = !card;
+  el<HTMLButtonElement>("delete-wardrobe").disabled = !card;
+  el("favorite-wardrobe").textContent = card?.favorite ? "取消收藏" : "收藏方案";
   el("wardrobe-detail").innerHTML = card ? `
     <div class="detail-row"><span>名称</span><b>${escapeHtml(card.name)}</b></div>
     <div class="detail-row"><span>分组</span><b>${escapeHtml(card.group)}</b></div>
+    <div class="detail-row"><span>收藏</span><b>${card.favorite ? "是" : "否"}</b></div>
     <div class="detail-row"><span>图层</span><b>${card.project.queue.length}</b></div>
     <div class="detail-row"><span>画布</span><b>${card.project.canvas ? `${card.project.canvas.width}×${card.project.canvas.height}` : "未确定"}</b></div>
     <div class="detail-row"><span>输出</span><b>1 个多帧 IMG</b></div>
@@ -828,12 +849,12 @@ function attachEvents(): void {
     renderAll();
   });
   el("wardrobe-search").addEventListener("input", renderWardrobe);
-  document.querySelectorAll<HTMLButtonElement>("[data-group]").forEach((button) =>
-    button.addEventListener("click", () => {
-      wardrobeGroup = button.dataset.group ?? "all";
-      document.querySelectorAll("[data-group]").forEach((item) => item.classList.toggle("active", item === button));
-      renderWardrobe();
-    }));
+  el("wardrobe-group-list").addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-group]");
+    if (!button) return;
+    wardrobeGroup = button.dataset.group ?? "all";
+    renderWardrobe();
+  });
   el("wardrobe-list").addEventListener("click", (event) => {
     const card = (event.target as HTMLElement).closest<HTMLElement>("[data-wardrobe-id]");
     if (!card) return;
@@ -868,6 +889,43 @@ function attachEvents(): void {
     renderAll();
     switchPage("compose");
     toast(`已恢复“${card.name}”。`);
+  });
+  el("favorite-wardrobe").addEventListener("click", async () => {
+    const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
+    if (!card) return;
+    try {
+      wardrobeStore = await invoke<WardrobeStore>("wardrobe_save", {
+        card: { ...card, favorite: !card.favorite },
+      });
+      renderWardrobe();
+      toast(card.favorite ? "已取消收藏。" : "已收藏方案。");
+    } catch (error) {
+      setStatus(String(error), "error");
+    }
+  });
+  el("rename-wardrobe").addEventListener("click", async () => {
+    const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
+    if (!card) return;
+    const name = prompt("方案名称", card.name);
+    if (name === null || !name.trim()) return;
+    const group = prompt("分组", card.group);
+    if (group === null) return;
+    const note = prompt("备注", card.note);
+    if (note === null) return;
+    try {
+      wardrobeStore = await invoke<WardrobeStore>("wardrobe_save", {
+        card: {
+          ...card,
+          name: name.trim(),
+          group: group.trim() || "未分组",
+          note,
+        },
+      });
+      renderWardrobe();
+      toast("方案信息已更新。");
+    } catch (error) {
+      setStatus(String(error), "error");
+    }
   });
   el("delete-wardrobe").addEventListener("click", async () => {
     const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);

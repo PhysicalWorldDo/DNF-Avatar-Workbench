@@ -153,6 +153,11 @@ export function blockingCanvasItems(project: Project): QueueItem[] {
   });
 }
 
+export function wardrobeGroupOptions(cards: Array<{ group: string }>): string[] {
+  return [...new Set(cards.map((card) => card.group.trim()).filter(Boolean))]
+    .sort();
+}
+
 function makeId(prefix: string): string {
   const random =
     globalThis.crypto?.randomUUID?.() ??

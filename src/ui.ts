@@ -136,10 +136,10 @@ export function renderAppShell(): string {
           <div class="wardrobe-grid">
             <aside class="panel wardrobe-sidebar">
               <header class="panel-head"><div><strong>橱窗分组</strong><small>普通 JSON 本地存储</small></div></header>
-              <button class="group-button active" data-group="all">全部方案</button>
-              <button class="group-button" data-group="favorite">收藏</button>
-              <button class="group-button" data-group="常用搭配">常用搭配</button>
-              <button class="group-button" data-group="测试方案">测试方案</button>
+              <div id="wardrobe-group-list" class="wardrobe-group-list">
+                <button class="group-button active" data-group="all">全部方案</button>
+                <button class="group-button" data-group="favorite">收藏</button>
+              </div>
             </aside>
             <section class="panel wardrobe-main">
               <header class="wardrobe-toolbar">
@@ -155,6 +155,8 @@ export function renderAppShell(): string {
               <div id="wardrobe-detail" class="detail-body"><div class="empty-block">选择一张橱窗卡片</div></div>
               <div class="detail-actions">
                 <button id="restore-wardrobe" class="primary">恢复到当前项目</button>
+                <button id="favorite-wardrobe">收藏方案</button>
+                <button id="rename-wardrobe">重命名方案</button>
                 <button id="delete-wardrobe" class="danger">删除卡片</button>
               </div>
             </aside>
@@ -207,4 +209,3 @@ export function hexToRgb(value: string): [number, number, number] | null {
   const number = Number.parseInt(match[1], 16);
   return [(number >> 16) & 255, (number >> 8) & 255, number & 255];
 }
-
