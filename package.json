@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1422",
     "build": "tsc && vite build",
-    "test": "node --no-warnings --experimental-strip-types src/viewModel.test.ts",
+    "test": "node --no-warnings --experimental-strip-types src/viewModel.test.ts && node --no-warnings --experimental-strip-types src/ui.test.ts",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build --no-bundle"
   },
@@ -20,4 +20,3 @@
     "vite": "^8.1.0"
   }
 }
-
