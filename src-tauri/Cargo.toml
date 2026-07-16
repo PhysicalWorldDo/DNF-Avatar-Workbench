@@ -1,0 +1,25 @@
+[package]
+name = "dnf-avatar-workbench-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "DNF 时装拼合桌面应用"
+
+[lib]
+name = "dnf_avatar_workbench_app_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "DnfAvatarWorkbench"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+avatar-workbench-core = { path = "../crates/avatar-workbench-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
