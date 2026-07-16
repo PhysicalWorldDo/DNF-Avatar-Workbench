@@ -36,6 +36,7 @@ import {
   type QueueItem,
   type RepeatedClickState,
 } from "./viewModel";
+import { createSerialPlaybackLoop } from "./previewPlayback";
 import { hexToRgb, renderAppShell } from "./ui";
 import "./styles.css";
 
@@ -124,7 +125,6 @@ let currentFrame = 0;
 let currentPage = "compose";
 let previewTimer = 0;
 let previewGeneration = 0;
-let playTimer = 0;
 let dyeScope: DyeScope = "all";
 let dyeDraft: DyeRecipe | null = null;
 let dyeDraftDirty = false;
@@ -806,6 +806,26 @@ async function refreshDyeComparison(generation: number): Promise<void> {
     setStatus(String(error), "error");
   }
 }
+
+async function advancePlaybackFrame(): Promise<void> {
+  const count = visibleFrameCount(project);
+  if (!count) return;
+  currentFrame = (currentFrame + 1) % count;
+  renderSummary();
+  if (currentPage === "dye") renderDyeFrameControls();
+  window.clearTimeout(previewTimer);
+  previewTimer = 0;
+  const generation = ++previewGeneration;
+  await refreshPreview(currentPage === "dye" ? "dye" : "main", generation);
+}
+
+const previewPlayback = createSerialPlaybackLoop<number>({
+  intervalMs: 100,
+  step: advancePlaybackFrame,
+  schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
+  cancel: (handle) => window.clearTimeout(handle),
+  onError: (error) => setStatus(String(error), "error"),
+});
 
 function selectedDyeItem(): QueueItem | undefined {
   return project.queue.find((item) => item.instanceId === selectedDyeInstance)
@@ -1586,18 +1606,13 @@ function attachEvents(): void {
     currentFrame = Math.min(Math.max(0, visibleFrameCount(project) - 1), currentFrame + 1); renderSummary(); schedulePreview("main");
   });
   el("toggle-play").addEventListener("click", () => {
-    if (playTimer) {
-      window.clearInterval(playTimer); playTimer = 0; el("toggle-play").textContent = "▶"; return;
+    if (previewPlayback.isRunning()) {
+      previewPlayback.stop();
+      el("toggle-play").textContent = "▶";
+      return;
     }
     el("toggle-play").textContent = "❚❚";
-    playTimer = window.setInterval(() => {
-      const count = visibleFrameCount(project);
-      if (!count) return;
-      currentFrame = (currentFrame + 1) % count;
-      renderSummary();
-      if (currentPage === "dye") renderDyeFrameControls();
-      schedulePreview(currentPage === "dye" ? "dye" : "main");
-    }, 100);
+    previewPlayback.start();
   });
   document.querySelectorAll<HTMLButtonElement>("[data-dye-scope]").forEach((button) =>
     button.addEventListener("click", () => {
