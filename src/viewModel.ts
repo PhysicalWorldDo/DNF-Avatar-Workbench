@@ -15,9 +15,21 @@ export type Asset = {
   version: number;
 };
 
+export type DyeColorOverride = {
+  source: [number, number, number, number];
+  target: [number, number, number, number];
+};
+
 export type DyeRecipe = {
   color: [number, number, number];
   strength: number;
+  brightness: number;
+  hue: number;
+  saturation: number;
+  lightness: number;
+  contrast: number;
+  preserveLuminance: boolean;
+  exactOverrides: DyeColorOverride[];
 };
 
 export type QueueItem = {
@@ -120,6 +132,52 @@ export function createEmptyProject(): Project {
     assets: [],
     queue: [],
     canvas: null,
+  };
+}
+
+export function defaultDyeRecipe(): DyeRecipe {
+  return {
+    color: [45, 212, 191],
+    strength: 1,
+    brightness: 0,
+    hue: 0,
+    saturation: 0,
+    lightness: 0,
+    contrast: 0,
+    preserveLuminance: true,
+    exactOverrides: [],
+  };
+}
+
+export function setDyeColorOverride(
+  recipe: DyeRecipe,
+  source: [number, number, number, number],
+  target: [number, number, number, number],
+): DyeRecipe {
+  const sameSource = (override: DyeColorOverride) =>
+    override.source.every((channel, index) => channel === source[index]);
+  const existing = recipe.exactOverrides.findIndex(sameSource);
+  const exactOverrides = recipe.exactOverrides.map((override) => ({
+    source: [...override.source] as DyeColorOverride["source"],
+    target: [...override.target] as DyeColorOverride["target"],
+  }));
+  const next = {
+    source: [...source] as DyeColorOverride["source"],
+    target: [...target] as DyeColorOverride["target"],
+  };
+  if (existing >= 0) exactOverrides[existing] = next;
+  else exactOverrides.push(next);
+  return { ...recipe, exactOverrides };
+}
+
+export function clearDyeColorOverride(
+  recipe: DyeRecipe,
+  source: [number, number, number, number],
+): DyeRecipe {
+  return {
+    ...recipe,
+    exactOverrides: recipe.exactOverrides.filter((override) =>
+      !override.source.every((channel, index) => channel === source[index])),
   };
 }
 
