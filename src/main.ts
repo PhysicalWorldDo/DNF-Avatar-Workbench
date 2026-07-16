@@ -7,10 +7,12 @@ import {
   blockingCanvasItems,
   createEmptyProject,
   exportActionLabel,
+  frameRangeLabel,
   groupBrowserItemsByNpk,
   moveQueueItem,
   normalizeNpkSourcePath,
   removeQueueItem,
+  recomputeProjectCanvas,
   updateQueueItem,
   visibleFrameCount,
   wardrobeGroupOptions,
@@ -502,7 +504,7 @@ function renderSummary(): void {
   const slider = el<HTMLInputElement>("frame-slider");
   slider.max = String(Math.max(0, frameCount - 1));
   slider.value = String(currentFrame);
-  el("frame-readout").textContent = frameCount ? `${currentFrame + 1} / ${frameCount}` : "0 / 0";
+  el("frame-readout").textContent = frameRangeLabel(currentFrame, frameCount);
   el("canvas-summary").textContent = project.canvas ? `${project.canvas.width} × ${project.canvas.height}` : "未确定";
   el("layer-summary").textContent = String(project.queue.filter((item) => item.visible).length);
   const blocked = blockingCanvasItems(project);
@@ -544,7 +546,7 @@ async function refreshPreview(target: "main" | "dye", generation: number): Promi
     image.classList.add("visible");
     empty.classList.add("hidden");
     if (target === "main") {
-      el("preview-subtitle").textContent = `${preview.width}×${preview.height} · 第 ${preview.frameIndex + 1} 帧`;
+      el("preview-subtitle").textContent = `${preview.width}×${preview.height} · 第 ${preview.frameIndex} 帧`;
     }
   } catch (error) {
     if (generation !== previewGeneration) return;
@@ -709,7 +711,7 @@ async function openProject(): Promise<void> {
   const path = await open({ multiple: false, filters: [{ name: "DNF 时装拼合项目", extensions: ["dnfavatar"] }] });
   if (!path || Array.isArray(path)) return;
   try {
-    project = await invoke<Project>("open_project", { path });
+    project = recomputeProjectCanvas(await invoke<Project>("open_project", { path }));
     projectPath = path;
     npkSources = [];
     expandedNpkSourceKeys.clear();
@@ -863,7 +865,10 @@ function attachEvents(): void {
       return;
     }
     if (!confirm(`移除 ${removable.length} 个未锁定图层？源资源库不会被删除。`)) return;
-    project = { ...project, queue: project.queue.filter((item) => item.locked) };
+    project = recomputeProjectCanvas({
+      ...project,
+      queue: project.queue.filter((item) => item.locked),
+    });
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     setDirty();
     renderAll();
@@ -954,7 +959,7 @@ function attachEvents(): void {
   el("restore-wardrobe").addEventListener("click", () => {
     const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
     if (!card) return;
-    project = structuredClone(card.project);
+    project = recomputeProjectCanvas(structuredClone(card.project));
     projectPath = "";
     expandedNpkSourceKeys.clear();
     selectedQueueId = project.queue[0]?.instanceId ?? "";

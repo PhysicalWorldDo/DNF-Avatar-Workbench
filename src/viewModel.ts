@@ -104,11 +104,7 @@ export function addAssetToLibrary(project: Project, asset: Asset): Project {
   const assets = [...project.assets];
   if (existing >= 0) assets[existing] = asset;
   else assets.push(asset);
-  return {
-    ...project,
-    assets,
-    canvas: project.canvas ?? { ...asset.canvas },
-  };
+  return recomputeProjectCanvas({ ...project, assets });
 }
 
 export function addAssetToQueue(project: Project, assetId: string): Project {
@@ -126,7 +122,7 @@ export function addAssetToQueue(project: Project, assetId: string): Project {
     framePolicy: "transparentAfterEnd",
     dye: null,
   };
-  return { ...project, queue: [item, ...project.queue] };
+  return recomputeProjectCanvas({ ...project, queue: [item, ...project.queue] });
 }
 
 export function moveQueueItem(
@@ -148,10 +144,10 @@ export function moveQueueItem(
 export function removeQueueItem(project: Project, instanceId: string): Project {
   const item = project.queue.find((entry) => entry.instanceId === instanceId);
   if (!item || item.locked) return project;
-  return {
+  return recomputeProjectCanvas({
     ...project,
     queue: project.queue.filter((item) => item.instanceId !== instanceId),
-  };
+  });
 }
 
 export function updateQueueItem(
@@ -165,11 +161,27 @@ export function updateQueueItem(
     (key) => key === "locked" || key === "visible",
   );
   if (current.locked && !safeLockedUpdate) return project;
-  return {
+  return recomputeProjectCanvas({
     ...project,
     queue: project.queue.map((item) =>
       item.instanceId === instanceId ? { ...item, ...update, instanceId: item.instanceId } : item,
     ),
+  });
+}
+
+export function recomputeProjectCanvas(project: Project): Project {
+  const assets = new Map(project.assets.map((asset) => [asset.id, asset]));
+  let width = 0;
+  let height = 0;
+  for (const item of project.queue) {
+    const asset = assets.get(item.assetId);
+    if (!asset) continue;
+    width = Math.max(width, asset.canvas.width);
+    height = Math.max(height, asset.canvas.height);
+  }
+  return {
+    ...project,
+    canvas: width > 0 && height > 0 ? { width, height } : null,
   };
 }
 
@@ -185,17 +197,24 @@ export function visibleFrameCount(project: Project): number {
 }
 
 export function blockingCanvasItems(project: Project): QueueItem[] {
-  if (!project.canvas) return [];
+  const canvas = project.canvas;
+  if (!canvas) return [];
   const assetMap = new Map(project.assets.map((asset) => [asset.id, asset]));
   return project.queue.filter((item) => {
     if (!item.visible) return false;
     const asset = assetMap.get(item.assetId);
     return (
       !asset ||
-      asset.canvas.width !== project.canvas?.width ||
-      asset.canvas.height !== project.canvas?.height
+      asset.canvas.width > canvas.width ||
+      asset.canvas.height > canvas.height
     );
   });
+}
+
+export function frameRangeLabel(currentFrame: number, frameCount: number): string {
+  if (frameCount <= 0) return "0 / 0";
+  const maximum = Math.max(0, frameCount - 1);
+  return `${Math.max(0, Math.min(currentFrame, maximum))} / ${maximum}`;
 }
 
 export function wardrobeGroupOptions(cards: Array<{ group: string }>): string[] {

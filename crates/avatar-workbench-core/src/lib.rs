@@ -371,11 +371,11 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
             continue;
         };
         if let Some(canvas) = project.canvas {
-            if asset.canvas != canvas {
+            if asset.canvas.width > canvas.width || asset.canvas.height > canvas.height {
                 diagnostics.push(Diagnostic {
-                    code: "canvas_mismatch".into(),
+                    code: "canvas_too_small".into(),
                     message: format!(
-                        "{} uses {}×{} but the project canvas is {}×{}",
+                        "{} needs {}×{} but the project canvas is only {}×{}",
                         asset.display_name,
                         asset.canvas.width,
                         asset.canvas.height,
