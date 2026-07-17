@@ -246,9 +246,11 @@ input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px 
 .preview-empty { display: grid; gap: 6px; color: var(--muted); text-align: center; }
 .preview-empty strong { color: #dde8f7; }
 .preview-controls { padding: 10px 13px; border-top: 1px solid var(--line-soft); background: var(--surface); }
-.preview-controls { display: grid; grid-template-columns: 34px 34px minmax(130px,1fr) 78px 34px; align-items: center; gap: 7px; }
+.preview-controls { display: grid; grid-template-columns: 34px 34px minmax(110px,1fr) 72px 34px auto; align-items: center; gap: 7px; }
 .preview-controls input[type="range"] { accent-color: var(--primary); }
 .preview-controls output { font-family: Consolas, monospace; font-size: 11px; text-align: center; }
+.playback-interval-control { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.playback-interval-control input { width: 58px; min-height: 30px; padding: 4px 6px; font-family: Consolas, monospace; text-align: right; }
 .preview-summary { display: flex; justify-content: space-between; grid-column: 1/-1; padding-top: 7px; color: var(--muted); font-size: 10px; }
 .preview-summary b { color: #d7e2f1; }
 

@@ -17,7 +17,7 @@ export function renderAppShell(): string {
         <div class="top-actions">
           <button id="new-project">新建</button>
           <button id="open-project">打开</button>
-          <button id="save-project">保存</button>
+          <button id="save-to-wardrobe">保存到橱窗</button>
           <button class="primary" data-open-export>导出一个 IMG</button>
         </div>
       </header>
@@ -73,6 +73,11 @@ export function renderAppShell(): string {
                 <input id="frame-slider" type="range" min="0" max="0" value="0">
                 <output id="frame-readout">0 / 0</output>
                 <button id="next-frame">›</button>
+                <label class="playback-interval-control">
+                  <span>间隔</span>
+                  <input id="playback-interval" type="number" min="10" max="1000" step="10" value="50" aria-label="播放间隔（毫秒）">
+                  <span>ms</span>
+                </label>
                 <div class="preview-summary">
                   <span>画布 <b id="canvas-summary">未确定</b></span>
                   <span>可见图层 <b id="layer-summary">0</b></span>

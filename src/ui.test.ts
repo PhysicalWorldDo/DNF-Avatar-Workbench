@@ -25,6 +25,32 @@ for (const text of [
 
 assert.equal((html.match(/data-import="npk"/g) ?? []).length, 1);
 assert.equal((html.match(/data-import="img"/g) ?? []).length, 1);
+assert.ok(html.includes('<button id="save-to-wardrobe">保存到橱窗</button>'));
+assert.ok(!html.includes('id="save-project"'));
+assert.ok(mainSource.includes("async function saveCurrentToWardrobe"));
+assert.ok(!mainSource.includes("async function saveProject"));
+assert.ok(!mainSource.includes('invoke("save_project"'));
+for (const binding of [
+  'el("save-to-wardrobe").addEventListener',
+  'el("save-wardrobe").addEventListener',
+]) {
+  const bindingIndex = mainSource.indexOf(binding);
+  assert.notEqual(bindingIndex, -1, `missing wardrobe save binding: ${binding}`);
+  assert.ok(
+    mainSource
+      .slice(bindingIndex, bindingIndex + 180)
+      .includes("saveCurrentToWardrobe"),
+    `${binding} must use the shared wardrobe save flow`,
+  );
+}
+assert.match(
+  html,
+  /id="playback-interval"[^>]*min="10"[^>]*max="1000"[^>]*value="50"/,
+  "playback must expose a custom interval with a 50ms default",
+);
+assert.ok(html.includes("播放间隔（毫秒）"));
+assert.ok(mainSource.includes("intervalMs: () => playbackIntervalMs"));
+assert.ok(mainSource.includes('el<HTMLInputElement>("playback-interval")'));
 assert.ok(html.includes('id="auto-arrange-queue"'));
 assert.ok(html.includes("\u81ea\u52a8\u62fc\u5408"));
 assert.ok(html.includes('id="auto-arrange-dialog"'));

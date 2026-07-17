@@ -4,14 +4,21 @@ export type SerialPlaybackLoop = {
   isRunning: () => boolean;
 };
 
+export const DEFAULT_PLAYBACK_INTERVAL_MS = 50;
+
+export function normalizePlaybackInterval(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_PLAYBACK_INTERVAL_MS;
+  return Math.max(10, Math.min(1_000, Math.round(parsed)));
+}
+
 export function createSerialPlaybackLoop<TimerHandle>(options: {
-  intervalMs: number;
+  intervalMs: number | (() => number);
   step: () => Promise<void>;
   schedule: (callback: () => void, delayMs: number) => TimerHandle;
   cancel: (handle: TimerHandle) => void;
   onError?: (error: unknown) => void;
 }): SerialPlaybackLoop {
-  const intervalMs = Math.max(0, options.intervalMs);
   let running = false;
   let timer: TimerHandle | null = null;
   let runId = 0;
@@ -21,7 +28,9 @@ export function createSerialPlaybackLoop<TimerHandle>(options: {
     timer = options.schedule(() => {
       timer = null;
       void runStep(expectedRunId);
-    }, intervalMs);
+    }, normalizePlaybackInterval(
+      typeof options.intervalMs === "function" ? options.intervalMs() : options.intervalMs,
+    ));
   };
 
   const runStep = async (expectedRunId: number): Promise<void> => {

@@ -36,7 +36,11 @@ import {
   type QueueItem,
   type RepeatedClickState,
 } from "./viewModel";
-import { createSerialPlaybackLoop } from "./previewPlayback";
+import {
+  createSerialPlaybackLoop,
+  DEFAULT_PLAYBACK_INTERVAL_MS,
+  normalizePlaybackInterval,
+} from "./previewPlayback";
 import { hexToRgb, renderAppShell } from "./ui";
 import "./styles.css";
 
@@ -113,7 +117,6 @@ if (!root) throw new Error("missing #app");
 root.innerHTML = renderAppShell();
 
 let project = createEmptyProject();
-let projectPath = "";
 let dirty = false;
 let npkSources: NpkInspection[] = [];
 const expandedNpkSourceKeys = new Set<string>();
@@ -125,6 +128,7 @@ let currentFrame = 0;
 let currentPage = "compose";
 let previewTimer = 0;
 let previewGeneration = 0;
+let playbackIntervalMs = DEFAULT_PLAYBACK_INTERVAL_MS;
 let dyeScope: DyeScope = "all";
 let dyeDraft: DyeRecipe | null = null;
 let dyeDraftDirty = false;
@@ -820,7 +824,7 @@ async function advancePlaybackFrame(): Promise<void> {
 }
 
 const previewPlayback = createSerialPlaybackLoop<number>({
-  intervalMs: 100,
+  intervalMs: () => playbackIntervalMs,
   step: advancePlaybackFrame,
   schedule: (callback, delayMs) => window.setTimeout(callback, delayMs),
   cancel: (handle) => window.clearTimeout(handle),
@@ -1346,7 +1350,6 @@ async function openProject(): Promise<void> {
   if (!path || Array.isArray(path)) return;
   try {
     project = recomputeProjectCanvas(await invoke<Project>("open_project", { path }));
-    projectPath = path;
     resetSourceSessionState();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     selectedDyeInstance = selectedQueueId;
@@ -1361,17 +1364,31 @@ async function openProject(): Promise<void> {
   }
 }
 
-async function saveProject(): Promise<void> {
-  const target = projectPath || await save({
-    defaultPath: `${project.projectName || "未命名拼合"}.dnfavatar`,
-    filters: [{ name: "DNF 时装拼合项目", extensions: ["dnfavatar"] }],
-  });
-  if (!target) return;
+async function saveCurrentToWardrobe(): Promise<void> {
+  const name = prompt("橱窗名称", project.projectName) ?? "";
+  if (!name.trim()) return;
+  const group = prompt("分组", "常用搭配") || "常用搭配";
+  const savedProject = { ...project, projectName: name.trim() };
+  const now = Date.now();
+  const card: WardrobeCard = {
+    id: makeId("wardrobe"),
+    name: name.trim(),
+    group,
+    favorite: false,
+    note: "",
+    createdAtMs: now,
+    updatedAtMs: now,
+    project: structuredClone(savedProject),
+  };
   try {
-    await invoke("save_project", { path: target, project, overwrite: target === projectPath });
-    projectPath = target;
+    wardrobeStore = await invoke<WardrobeStore>("wardrobe_save", { card });
+    project = savedProject;
+    selectedWardrobeId = card.id;
+    wardrobeLoaded = true;
+    renderWardrobe();
     setDirty(false);
-    setStatus(`项目已保存为普通 JSON：${target}`);
+    setStatus(`已保存到时装橱窗：${card.name}`);
+    toast("当前拼合已保存到普通 JSON 橱窗。");
   } catch (error) {
     setStatus(String(error), "error");
     toast(String(error), true);
@@ -1447,7 +1464,6 @@ function attachEvents(): void {
   el("new-project").addEventListener("click", () => {
     if (dirty && !confirm("当前项目有未保存修改，仍要新建吗？")) return;
     project = createEmptyProject();
-    projectPath = "";
     resetSourceSessionState();
     selectedQueueId = "";
     selectedDyeInstance = "";
@@ -1459,7 +1475,7 @@ function attachEvents(): void {
     setStatus("已创建空工作台；未加载任何历史数据");
   });
   el("open-project").addEventListener("click", () => void openProject());
-  el("save-project").addEventListener("click", () => void saveProject());
+  el("save-to-wardrobe").addEventListener("click", () => void saveCurrentToWardrobe());
   el("asset-search").addEventListener("input", renderAssets);
   el("slot-filter").addEventListener("change", renderAssets);
   el("asset-list").addEventListener("click", (event) => {
@@ -1605,6 +1621,12 @@ function attachEvents(): void {
   el("next-frame").addEventListener("click", () => {
     currentFrame = Math.min(Math.max(0, visibleFrameCount(project) - 1), currentFrame + 1); renderSummary(); schedulePreview("main");
   });
+  el<HTMLInputElement>("playback-interval").addEventListener("change", (event) => {
+    const input = event.target as HTMLInputElement;
+    playbackIntervalMs = normalizePlaybackInterval(input.value);
+    input.value = String(playbackIntervalMs);
+    toast(`播放间隔已设为 ${playbackIntervalMs}ms。`);
+  });
   el("toggle-play").addEventListener("click", () => {
     if (previewPlayback.isRunning()) {
       previewPlayback.stop();
@@ -1736,28 +1758,11 @@ function attachEvents(): void {
     selectedWardrobeId = card.dataset.wardrobeId ?? "";
     renderWardrobe();
   });
-  el("save-wardrobe").addEventListener("click", async () => {
-    const name = prompt("橱窗名称", project.projectName) ?? "";
-    if (!name.trim()) return;
-    const group = prompt("分组", "常用搭配") || "常用搭配";
-    const now = Date.now();
-    const card: WardrobeCard = {
-      id: makeId("wardrobe"), name: name.trim(), group, favorite: false, note: "",
-      createdAtMs: now, updatedAtMs: now, project: structuredClone(project),
-    };
-    try {
-      wardrobeStore = await invoke<WardrobeStore>("wardrobe_save", { card });
-      selectedWardrobeId = card.id;
-      wardrobeLoaded = true;
-      renderWardrobe();
-      toast("当前拼合已保存到普通 JSON 橱窗。");
-    } catch (error) { setStatus(String(error), "error"); }
-  });
+  el("save-wardrobe").addEventListener("click", () => void saveCurrentToWardrobe());
   el("restore-wardrobe").addEventListener("click", () => {
     const card = wardrobeStore.cards.find((entry) => entry.id === selectedWardrobeId);
     if (!card) return;
     project = recomputeProjectCanvas(structuredClone(card.project));
-    projectPath = "";
     resetSourceSessionState();
     selectedQueueId = project.queue[0]?.instanceId ?? "";
     selectedDyeInstance = selectedQueueId;

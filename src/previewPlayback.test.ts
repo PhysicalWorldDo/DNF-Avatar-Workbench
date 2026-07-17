@@ -8,33 +8,52 @@ type SerialPlaybackLoop = {
   isRunning: () => boolean;
 };
 type CreateSerialPlaybackLoop = (options: {
-  intervalMs: number;
+  intervalMs: number | (() => number);
   step: () => Promise<void>;
   schedule: (callback: () => void, delayMs: number) => TimerHandle;
   cancel: (handle: TimerHandle) => void;
 }) => SerialPlaybackLoop;
+type NormalizePlaybackInterval = (value: unknown) => number;
 
 const playbackModule = await import("./previewPlayback.ts").catch(() => ({}));
 const createSerialPlaybackLoop = Reflect.get(
   playbackModule,
   "createSerialPlaybackLoop",
 ) as CreateSerialPlaybackLoop | undefined;
+const normalizePlaybackInterval = Reflect.get(
+  playbackModule,
+  "normalizePlaybackInterval",
+) as NormalizePlaybackInterval | undefined;
 
 assert.equal(
   typeof createSerialPlaybackLoop,
   "function",
   "preview playback must wait for the current async preview before scheduling the next frame",
 );
+assert.equal(
+  typeof normalizePlaybackInterval,
+  "function",
+  "custom playback intervals must be normalized to a safe millisecond range",
+);
+
+if (normalizePlaybackInterval) {
+  assert.equal(normalizePlaybackInterval("50"), 50);
+  assert.equal(normalizePlaybackInterval(27.6), 28);
+  assert.equal(normalizePlaybackInterval("invalid"), 50);
+  assert.equal(normalizePlaybackInterval(1), 10);
+  assert.equal(normalizePlaybackInterval(5_000), 1_000);
+}
 
 if (createSerialPlaybackLoop) {
   let nextHandle = 1;
   let stepCalls = 0;
+  let intervalMs = 50;
   const scheduled = new Map<TimerHandle, () => void>();
   const delays: number[] = [];
   const pendingSteps: Array<() => void> = [];
 
   const loop = createSerialPlaybackLoop({
-    intervalMs: 100,
+    intervalMs: () => intervalMs,
     step: () => {
       stepCalls += 1;
       return new Promise<void>((resolve) => pendingSteps.push(resolve));
@@ -66,7 +85,7 @@ if (createSerialPlaybackLoop) {
   loop.start();
   assert.equal(loop.isRunning(), true);
   assert.equal(scheduled.size, 1);
-  assert.deepEqual(delays, [100]);
+  assert.deepEqual(delays, [50]);
 
   fireNextTimer();
   assert.equal(stepCalls, 1);
@@ -76,10 +95,11 @@ if (createSerialPlaybackLoop) {
     "a slow preview must not be invalidated by another playback tick",
   );
 
+  intervalMs = 30;
   pendingSteps.shift()?.();
   await settlePromises();
   assert.equal(scheduled.size, 1);
-  assert.deepEqual(delays, [100, 100]);
+  assert.deepEqual(delays, [50, 30]);
 
   fireNextTimer();
   assert.equal(stepCalls, 2);
