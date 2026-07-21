@@ -2,9 +2,14 @@
 
 项目目录：`dnf_avatar_workbench`
 
-当前版本：`0.3.0`
+当前版本：`0.3.1`
 
-发布状态：v0.3.0 首个公开稳定版。
+发布状态：v0.3.1 Windows 运行时打包修复版。
+
+## v0.3.1 修复
+
+- Windows 免安装包补充 Tauri GUI 启动必需的 `WebView2Loader.dll`。
+- 新增固定打包与校验脚本，要求 ZIP 中的 EXE、运行时 DLL 与 staged 文件逐项一致。
 
 ## v0.3.0 更新
 
@@ -139,13 +144,20 @@ packaging\run.cmd
 标准 Release 包名：
 
 ```text
-dnf_avatar_workbench-0.3.0-win-x64.zip
+dnf_avatar_workbench-0.3.1-win-x64.zip
 ```
 
 ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
-`bin/app/DnfAvatarWorkbench.exe`。安装和更新时，工具箱会保留用户已有的
+`bin/app/DnfAvatarWorkbench.exe`，Tauri 的运行时加载器位于
+`bin/app/WebView2Loader.dll`。安装和更新时，工具箱会保留用户已有的
 `config/` 与 `data/`；源码仓库和 Release 包都不包含用户橱窗、配置、缓存或
 源 NPK/IMG。
+
+完成 `npm run tauri:build` 后，使用固定脚本生成并校验安装包：
+
+```powershell
+.\scripts\build-release-package.ps1 -Version 0.3.1
+```
 
 运行时橱窗文件位于 EXE 同级的：
 
