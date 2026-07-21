@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "dnf_avatar_workbench",
+  "name": "DNF 时装拼合",
+  "category": "图像工具",
+  "description": "从 NPK 或独立 IMG 选择时装图层，完成排序、染色、逐帧拼合与单 IMG 导出。",
+  "entry": "bin/run.cmd",
+  "needAdmin": false,
+  "version": "0.3.0"
+}

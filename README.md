@@ -4,7 +4,7 @@
 
 当前版本：`0.3.0`
 
-当前阶段：v0.3.0 本地实现、验证与 EXE 构建，禁止上传。
+发布状态：v0.3.0 首个公开稳定版。
 
 ## v0.3.0 更新
 
@@ -127,6 +127,26 @@ npm run tauri:build
 target\release\DnfAvatarWorkbench.exe
 ```
 
+## 工具箱安装包
+
+工具箱安装元数据位于：
+
+```text
+packaging\tool.json
+packaging\run.cmd
+```
+
+标准 Release 包名：
+
+```text
+dnf_avatar_workbench-0.3.0-win-x64.zip
+```
+
+ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
+`bin/app/DnfAvatarWorkbench.exe`。安装和更新时，工具箱会保留用户已有的
+`config/` 与 `data/`；源码仓库和 Release 包都不包含用户橱窗、配置、缓存或
+源 NPK/IMG。
+
 运行时橱窗文件位于 EXE 同级的：
 
 ```text
@@ -135,7 +155,9 @@ data\wardrobe.json
 
 既有 `.dnfavatar` 项目仍可由用户主动打开；新的界面保存操作统一写入上述时装橱窗文件。
 
-## Git 与发布边界
+## Git 与发布
 
-本目录使用独立本地 Git 仓库记录开发过程。本阶段不配置远程仓库，不执行
-`push`、Release、上传或发布操作。
+- 源码仓库：`https://github.com/PhysicalWorldDo/DNF-Avatar-Workbench`
+- 安装包仅通过该仓库的 GitHub Releases 发布，不提交进源码 Git。
+- 本项目只跟踪 `dnf_avatar_workbench` 自身源码和必要静态资源；外部格式库、
+  构建产物、用户数据、配置、缓存、日志和其他工具文件均不上传。
