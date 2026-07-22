@@ -41,6 +41,7 @@ export type DyeRecipe = {
   lightness: number;
   contrast: number;
   preserveLuminance: boolean;
+  linearDodge: boolean;
   exactOverrides: DyeColorOverride[];
 };
 
@@ -215,6 +216,7 @@ export function defaultDyeRecipe(): DyeRecipe {
     lightness: 0,
     contrast: 0,
     preserveLuminance: true,
+    linearDodge: false,
     exactOverrides: [],
   };
 }

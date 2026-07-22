@@ -34,6 +34,12 @@ fn queue_item(id: &str, asset_id: &str) -> QueueItem {
     }
 }
 
+fn enable_linear_dodge(project: &Project, queue_index: usize) -> Project {
+    let mut value = serde_json::to_value(project).expect("serialize project value");
+    value["queue"][queue_index]["dye"]["linearDodge"] = serde_json::Value::Bool(true);
+    serde_json::from_value(value).expect("open project with linear dodge")
+}
+
 #[test]
 fn new_project_is_empty_and_plain_json_round_trips() {
     let project = Project::new("未命名拼合");
@@ -132,6 +138,87 @@ fn queue_first_item_is_front_and_short_sources_become_transparent() {
 }
 
 #[test]
+fn linear_dodge_converts_black_matted_pixels_to_reference_emissive_rgba() {
+    let canvas = CanvasSize {
+        width: 2,
+        height: 1,
+    };
+    let mut project = Project::new("linear dodge emissive pixels");
+    project.canvas = Some(canvas);
+    project.assets = vec![asset("glow", 1, canvas)];
+    let mut glow = queue_item("glow-instance", "glow");
+    glow.dye = Some(DyeRecipe {
+        color: [45, 212, 191],
+        strength: 0.0,
+        brightness: 0,
+        hue: 0,
+        saturation: 0,
+        lightness: 0,
+        contrast: 0,
+        preserve_luminance: true,
+        linear_dodge: false,
+        exact_overrides: vec![],
+    });
+    project.queue = vec![glow];
+    let project = enable_linear_dodge(&project, 0);
+    let mut sources = HashMap::new();
+    sources.insert(
+        "glow".into(),
+        vec![SourceFrame {
+            width: 2,
+            height: 1,
+            x: 0,
+            y: 0,
+            pixels: vec![0, 0, 0, 255, 5, 5, 20, 255],
+        }],
+    );
+
+    let output = compose_frames(&project, &sources).expect("compose linear dodge pixels");
+
+    assert_eq!(&output[0].pixels[..4], &[0, 0, 0, 0]);
+    assert_eq!(&output[0].pixels[4..8], &[64, 64, 255, 20]);
+}
+
+#[test]
+fn linear_dodge_adds_emissive_energy_to_the_layer_behind_it() {
+    let canvas = CanvasSize {
+        width: 1,
+        height: 1,
+    };
+    let mut project = Project::new("linear dodge blend");
+    project.canvas = Some(canvas);
+    project.assets = vec![asset("glow", 1, canvas), asset("back", 1, canvas)];
+    let mut glow = queue_item("glow-instance", "glow");
+    glow.dye = Some(DyeRecipe {
+        color: [45, 212, 191],
+        strength: 0.0,
+        brightness: 0,
+        hue: 0,
+        saturation: 0,
+        lightness: 0,
+        contrast: 0,
+        preserve_luminance: true,
+        linear_dodge: false,
+        exact_overrides: vec![],
+    });
+    project.queue = vec![glow, queue_item("back-instance", "back")];
+    let project = enable_linear_dodge(&project, 0);
+    let mut sources = HashMap::new();
+    sources.insert(
+        "glow".into(),
+        vec![SourceFrame::solid(canvas, [100, 50, 0, 255])],
+    );
+    sources.insert(
+        "back".into(),
+        vec![SourceFrame::solid(canvas, [10, 20, 30, 255])],
+    );
+
+    let output = compose_frames(&project, &sources).expect("compose linear dodge blend");
+
+    assert_eq!(&output[0].pixels[..4], &[110, 70, 30, 255]);
+}
+
+#[test]
 fn larger_project_canvas_accepts_smaller_asset_canvases() {
     let mut project = Project::new("maximum canvas");
     project.canvas = Some(CanvasSize {
@@ -194,6 +281,7 @@ fn exact_dye_override_supports_transparent_targets_without_removing_the_color_bl
         lightness: 0,
         contrast: 0,
         preserve_luminance: true,
+        linear_dodge: false,
         exact_overrides: vec![DyeColorOverride {
             source: [10, 20, 30, 255],
             target: [90, 80, 70, 0],
@@ -234,6 +322,7 @@ fn exact_dye_override_only_changes_matching_rgba_and_general_dye_preserves_alpha
         lightness: 0,
         contrast: 0,
         preserve_luminance: true,
+        linear_dodge: false,
         exact_overrides: vec![DyeColorOverride {
             source: [10, 20, 30, 128],
             target: [1, 2, 3, 64],
@@ -285,4 +374,11 @@ fn legacy_two_field_dye_recipe_opens_with_safe_adjustment_defaults() {
     assert!(dye.exact_overrides.is_empty());
     assert_eq!(dye.brightness, 0);
     assert_eq!(dye.contrast, 0);
+    assert!(
+        project
+            .to_json()
+            .expect("serialize upgraded legacy project")
+            .contains("\"linearDodge\": false"),
+        "legacy dye recipes must default linear dodge to disabled"
+    );
 }

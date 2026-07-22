@@ -311,6 +311,7 @@ assert.deepEqual(
 {
   const recipe = defaultDyeRecipe();
   assert.equal(recipe.preserveLuminance, true);
+  assert.equal(recipe.linearDodge, false);
   assert.deepEqual(recipe.exactOverrides, []);
 
   const transparent = setDyeColorOverride(

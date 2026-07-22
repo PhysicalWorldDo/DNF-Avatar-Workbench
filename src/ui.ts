@@ -194,6 +194,10 @@ export function renderAppShell(): string {
                     <output id="dye-contrast-value">0</output>
                   </label>
                   <label class="dye-checkbox"><input id="dye-preserve-luminance" type="checkbox" checked> 保留原图明暗层次</label>
+                  <button id="dye-linear-dodge" class="dye-effect-toggle" type="button" aria-pressed="false">
+                    <strong>线性减淡</strong>
+                    <span>去除黑底并以发光加法叠加</span>
+                  </button>
                 </section>
 
                 <section id="dye-exact-section" class="dye-control-section hidden">

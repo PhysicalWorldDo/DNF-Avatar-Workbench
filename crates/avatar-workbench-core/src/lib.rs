@@ -121,6 +121,8 @@ pub struct DyeRecipe {
     #[serde(default = "default_preserve_luminance")]
     pub preserve_luminance: bool,
     #[serde(default)]
+    pub linear_dodge: bool,
+    #[serde(default)]
     pub exact_overrides: Vec<DyeColorOverride>,
 }
 
@@ -1520,13 +1522,18 @@ fn draw_source(
                 source.pixels[source_index + 2],
                 source.pixels[source_index + 3],
             ];
-            if let Some(recipe) = &item.dye {
+            let linear_dodge = if let Some(recipe) = &item.dye {
                 apply_dye(&mut pixel, recipe);
+                recipe.linear_dodge
+            } else {
+                false
+            };
+            let destination_pixel = &mut destination[destination_index..destination_index + 4];
+            if linear_dodge {
+                blend_linear_dodge(destination_pixel, pixel);
+            } else {
+                blend_source_over(destination_pixel, pixel);
             }
-            blend_source_over(
-                &mut destination[destination_index..destination_index + 4],
-                pixel,
-            );
         }
     }
     Ok(())
@@ -1640,6 +1647,50 @@ fn mix_rgb(left: [u8; 3], right: [u8; 3], amount: f32) -> [u8; 3] {
 
 fn channel_value(value: f32) -> u8 {
     value.round().clamp(0.0, 255.0) as u8
+}
+
+fn linear_dodge_emissive_pixel(source: [u8; 4]) -> Option<[u8; 4]> {
+    let red = u32::from(source[0]);
+    let green = u32::from(source[1]);
+    let blue = u32::from(source[2]);
+    let alpha = u32::from(source[3]);
+    let intensity = red.max(green).max(blue);
+    if intensity == 0 || alpha == 0 {
+        return None;
+    }
+
+    let output_alpha = (alpha * intensity + 127) / 255;
+    if output_alpha == 0 {
+        return None;
+    }
+
+    Some([
+        unmatte_black_channel(red, intensity),
+        unmatte_black_channel(green, intensity),
+        unmatte_black_channel(blue, intensity),
+        output_alpha as u8,
+    ])
+}
+
+fn unmatte_black_channel(channel: u32, intensity: u32) -> u8 {
+    ((channel * 255 + intensity / 2) / intensity).min(255) as u8
+}
+
+fn blend_linear_dodge(destination: &mut [u8], source: [u8; 4]) {
+    let Some([red, green, blue, alpha]) = linear_dodge_emissive_pixel(source) else {
+        return;
+    };
+    let destination_alpha = u32::from(destination[3]);
+    let source_alpha = u32::from(alpha);
+    let output_alpha = destination_alpha.max(source_alpha);
+    for (channel, source_channel) in [red, green, blue].into_iter().enumerate() {
+        let destination_energy = u32::from(destination[channel]) * destination_alpha / 255;
+        let source_energy = u32::from(source_channel) * source_alpha / 255;
+        destination[channel] = (((destination_energy + source_energy) * 255 + output_alpha / 2)
+            / output_alpha)
+            .min(255) as u8;
+    }
+    destination[3] = output_alpha as u8;
 }
 
 fn blend_source_over(destination: &mut [u8], source: [u8; 4]) {

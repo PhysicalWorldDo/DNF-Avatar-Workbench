@@ -102,12 +102,18 @@ for (const contract of [
   'id="dye-exact-section"',
   'id="dye-color-block-list"',
   'id="dye-block-alpha"',
+  'id="dye-linear-dodge"',
   "原图",
   "染色后",
+  "线性减淡",
   "设为透明",
 ]) {
   assert.ok(html.includes(contract), `missing dye UI contract: ${contract}`);
 }
+assert.ok(
+  mainSource.includes('el("dye-linear-dodge").addEventListener("click"'),
+  "linear dodge button must update the dye draft",
+);
 
 assert.deepEqual(hexToRgb("#8b67e8"), [139, 103, 232]);
 assert.equal(hexToRgb("bad"), null);

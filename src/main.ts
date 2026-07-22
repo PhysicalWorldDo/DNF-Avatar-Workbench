@@ -911,6 +911,7 @@ function recipeHasEffect(recipe: DyeRecipe | null): boolean {
     recipe.saturation !== 0 ||
     recipe.lightness !== 0 ||
     recipe.contrast !== 0 ||
+    recipe.linearDodge ||
     recipe.exactOverrides.length > 0
   ));
 }
@@ -1071,6 +1072,9 @@ function renderDye(): void {
     el(`dye-${id}-value`).textContent = `${value}${suffix}`;
   }
   el<HTMLInputElement>("dye-preserve-luminance").checked = recipe.preserveLuminance;
+  const linearDodgeButton = el<HTMLButtonElement>("dye-linear-dodge");
+  linearDodgeButton.classList.toggle("active", recipe.linearDodge);
+  linearDodgeButton.setAttribute("aria-pressed", String(recipe.linearDodge));
 
   document.querySelectorAll<HTMLButtonElement>("[data-dye-preset]").forEach((button) => {
     const rgb = button.dataset.rgb?.split(",").map(Number);
@@ -1688,6 +1692,10 @@ function attachEvents(): void {
   bindDyeNumber("dye-contrast", "contrast");
   el<HTMLInputElement>("dye-preserve-luminance").addEventListener("change", (event) => {
     updateDyeDraft({ preserveLuminance: (event.target as HTMLInputElement).checked });
+  });
+  el("dye-linear-dodge").addEventListener("click", () => {
+    const recipe = cloneDye(dyeDraft) ?? { ...defaultDyeRecipe(), strength: 0 };
+    updateDyeDraft({ linearDodge: !recipe.linearDodge });
   });
   el("dye-color-block-list").addEventListener("click", (event) => {
     const block = (event.target as HTMLElement).closest<HTMLElement>("[data-dye-block]");
