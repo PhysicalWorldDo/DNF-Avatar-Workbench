@@ -2,9 +2,15 @@
 
 项目目录：`dnf_avatar_workbench`
 
-当前版本：`0.3.1`
+当前版本：`0.4.0`
 
-发布状态：v0.3.1 Windows 运行时打包修复版。
+发布状态：v0.4.0 线性减淡染色版。
+
+## v0.4.0 更新
+
+- 染色页新增可独立启用的“线性减淡”按钮，默认关闭并兼容旧项目。
+- 线性减淡采用与 DNFAuraplay 一致的黑底去除、发光 Alpha 转换和加法合成算法。
+- 预览、逐帧拼合、IMG/NPK 导出统一使用相同的线性减淡结果。
 
 ## v0.3.1 修复
 
@@ -144,7 +150,7 @@ packaging\run.cmd
 标准 Release 包名：
 
 ```text
-dnf_avatar_workbench-0.3.1-win-x64.zip
+dnf_avatar_workbench-0.4.0-win-x64.zip
 ```
 
 ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
@@ -156,7 +162,7 @@ ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
 完成 `npm run tauri:build` 后，使用固定脚本生成并校验安装包：
 
 ```powershell
-.\scripts\build-release-package.ps1 -Version 0.3.1
+.\scripts\build-release-package.ps1 -Version 0.4.0
 ```
 
 运行时橱窗文件位于 EXE 同级的：
