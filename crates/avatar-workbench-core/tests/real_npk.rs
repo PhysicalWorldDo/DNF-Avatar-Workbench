@@ -1,9 +1,11 @@
 use std::path::Path;
 
 use avatar_workbench_core::{
-    inspect_npk, inspect_npk_entry, load_asset_frame_page, load_project_sources,
-    preview_project_frame, FramePolicy, Project, QueueItem,
+    inspect_asset_color_blocks, inspect_npk, inspect_npk_entry, inspect_standalone_img,
+    load_asset_frame_page, load_project_sources, preview_project_frame, FramePolicy, Project,
+    QueueItem,
 };
+use dnf_assets::NpkEntryIndex;
 use sha2::{Digest, Sha256};
 
 #[test]
@@ -59,6 +61,21 @@ fn check_client_sample(
         .find(|entry| entry.logical_path.eq_ignore_ascii_case(name))
         .expect("reference IMG");
     let inspected = inspect_npk_entry(path, entry.entry_index).expect("inspect reference IMG");
+    // Exercise the file-based API with the same bytes as the in-memory NPK entry.
+    let index = NpkEntryIndex::load(path).unwrap();
+    let bytes = index
+        .read_entry(path, &index.entries()[entry.entry_index])
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("独立时装.img");
+    std::fs::write(&file, bytes).unwrap();
+    let standalone = inspect_standalone_img(&file).expect("inspect standalone reference IMG");
+    assert_eq!(standalone.thumbnail_data_url, inspected.thumbnail_data_url);
+    assert_eq!(standalone.asset.canvas, inspected.asset.canvas);
+    assert!(!inspect_asset_color_blocks(&standalone.asset)
+        .unwrap()
+        .is_empty());
+
     let asset = inspected.asset;
     assert_eq!((asset.version, asset.frame_count), (version, count));
     assert_eq!(inspected.thumbnail_frame_index, Some(first_visible));
@@ -92,6 +109,10 @@ fn check_client_sample(
     let preview = preview_project_frame(&project, first_visible).expect("compose sample");
     assert_eq!(preview.frame_count, count);
     assert!(preview.data_url.starts_with("data:image/png;base64,"));
+    project.queue[0].asset_id = standalone.asset.id.clone();
+    project.assets[0] = standalone.asset;
+    let from_file = preview_project_frame(&project, first_visible).expect("compose standalone IMG");
+    assert_eq!(from_file.data_url, preview.data_url);
 }
 
 #[test]
