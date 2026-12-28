@@ -1,6 +1,10 @@
 use std::path::Path;
 
-use avatar_workbench_core::{inspect_npk, inspect_npk_entry, load_asset_frame_page};
+use avatar_workbench_core::{
+    inspect_npk, inspect_npk_entry, load_asset_frame_page, load_project_sources,
+    preview_project_frame, FramePolicy, Project, QueueItem,
+};
+use sha2::{Digest, Sha256};
 
 #[test]
 fn configured_real_npk_entries_can_be_inspected_and_previewed() {
@@ -37,4 +41,101 @@ fn configured_real_npk_entries_can_be_inspected_and_previewed() {
             }
         }
     }
+}
+
+// Compare decoded RGBA bytes with Avatar Studio's reference frames, before PNG encoding.
+fn check_client_sample(
+    path: &Path,
+    name: &str,
+    version: i32,
+    count: usize,
+    first_visible: usize,
+    hashes: &[(usize, &str)],
+) {
+    let entry = inspect_npk(path)
+        .expect("read NPK index")
+        .entries
+        .into_iter()
+        .find(|entry| entry.logical_path.eq_ignore_ascii_case(name))
+        .expect("reference IMG");
+    let inspected = inspect_npk_entry(path, entry.entry_index).expect("inspect reference IMG");
+    let asset = inspected.asset;
+    assert_eq!((asset.version, asset.frame_count), (version, count));
+    assert_eq!(inspected.thumbnail_frame_index, Some(first_visible));
+    assert!(inspected
+        .thumbnail_data_url
+        .expect("visible thumbnail")
+        .starts_with("data:image/png;base64,"));
+
+    let mut project = Project::new(name);
+    project.canvas = Some(asset.canvas);
+    project.queue.push(QueueItem {
+        instance_id: "sample".into(),
+        asset_id: asset.id.clone(),
+        visible: true,
+        locked: false,
+        slot: asset.slot.clone(),
+        offset_x: 0,
+        offset_y: 0,
+        frame_policy: FramePolicy::TransparentAfterEnd,
+        dye: None,
+    });
+    project.assets.push(asset);
+    let sources = load_project_sources(&project).expect("decode all source frames");
+    let frames = &sources[&project.assets[0].id];
+    assert_eq!(frames.len(), count);
+    for &(index, expected) in hashes {
+        let digest = Sha256::digest(&frames[index].pixels);
+        assert_eq!(format!("{digest:x}"), expected, "{name} frame {index}");
+    }
+
+    let preview = preview_project_frame(&project, first_visible).expect("compose sample");
+    assert_eq!(preview.frame_count, count);
+    assert!(preview.data_url.starts_with("data:image/png;base64,"));
+}
+
+#[test]
+fn korean_bc7_profile_matches_avatar_studio() {
+    let Some(path) = std::env::var_os("DNF_TEST_BC7_NPK") else {
+        return;
+    };
+    check_client_sample(
+        Path::new(&path),
+        "sprite/interface2/profile/profile.img",
+        5,
+        82,
+        1,
+        &[
+            (
+                0,
+                "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+            ),
+            (
+                1,
+                "c16bed59ddf3196ae3ad4f0673b085aba94f93efbdba78ebd46585719597083b",
+            ),
+            (
+                5,
+                "0997c7900ca6650bfe59b9cc87bad0f42b9c0203cc9d609bf9e77e35ebecd910",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn chinese_oodle_skin_matches_avatar_studio() {
+    let Some(path) = std::env::var_os("DNF_TEST_PRIEST_SKIN_NPK") else {
+        return;
+    };
+    check_client_sample(
+        Path::new(&path),
+        "sprite/character/priest/equipment/avatar/skin/pr_body0000.img",
+        4,
+        197,
+        0,
+        &[(
+            0,
+            "cec62ecad5ec499f417e11560aa85ecb09ab51b650af90dafd97649c123658e4",
+        )],
+    );
 }
