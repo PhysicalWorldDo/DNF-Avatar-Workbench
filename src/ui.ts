@@ -68,8 +68,30 @@ export function renderAppShell(): string {
                 <div><strong>拼合预览</strong><small id="preview-subtitle">一个多帧 IMG</small></div>
                 <span id="compatibility" class="status-pill ok">空工作台</span>
               </header>
+              <div id="backdrop-controls" class="backdrop-controls" role="group" aria-label="拼合预览底图">
+                <span>底图</span>
+                <div class="backdrop-options">
+                  <input type="radio" name="backdrop" value="checker" class="checkerboard" aria-label="棋盘格" title="棋盘格" checked>
+                  <input type="radio" name="backdrop" value="white" aria-label="纯白" title="纯白">
+                  <input type="radio" name="backdrop" value="gray" aria-label="中灰" title="中灰">
+                  <input type="radio" name="backdrop" value="black" aria-label="纯黑" title="纯黑">
+                  <input type="radio" name="backdrop" value="sky" aria-label="晴空" title="晴空">
+                  <input type="radio" name="backdrop" value="dusk" aria-label="暮山" title="暮山">
+                  <input type="color" id="backdrop-color" value="#88c7b5" aria-label="自定义底色" title="自定义底色">
+                </div>
+                <button type="button" id="choose-backdrop" title="选择本地 PNG、JPG 或 WebP 图片">
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <rect x="2" y="3" width="16" height="14" rx="2"/>
+                    <circle cx="7" cy="8" r="1.5"/>
+                    <path d="M3 15l4-4 3 3 4-5 4 5"/>
+                  </svg>
+                  本地图片
+                </button>
+                <input type="file" id="backdrop-file" accept="image/png,image/jpeg,image/webp" hidden>
+                <span class="backdrop-hint">仅预览，不导出</span>
+              </div>
               <div class="preview-stage">
-                <div class="checkerboard preview-canvas">
+                <div class="preview-canvas checkerboard" id="preview-canvas">
                   <img id="preview-image" alt="拼合帧预览">
                   <div id="preview-empty" class="preview-empty">
                     <strong>还没有拼合图层</strong>

@@ -280,11 +280,49 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .detail-path { max-height: 35px; margin: 6px 0 9px; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-family: Consolas, monospace; font-size: 10px; }
 .detail-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 
-.preview-panel { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--inset); }
+.preview-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; background: var(--inset); }
 .status-pill { padding: 4px 8px; border: 1px solid rgba(110,218,165,.3); border-radius: 999px; color: var(--success); background: rgba(110,218,165,.1); font-size: 10px; }
 .status-pill.warn { color: var(--warning); border-color: rgba(244,184,90,.35); background: rgba(244,184,90,.1); }
 .status-pill.bad { color: var(--danger-text); border-color: rgba(255,113,133,.35); background: rgba(255,113,133,.1); }
-.preview-stage { display: grid; place-items: center; min-height: 0; padding: 18px; overflow: auto; background: var(--stage); }
+.backdrop-controls, .backdrop-options, #choose-backdrop { display: flex; align-items: center; }
+.backdrop-controls {
+  justify-content: center;
+  gap: 14px;
+  padding: 12px 8px 0;
+  background: var(--stage);
+  color: var(--secondary);
+  font-size: 12px;
+}
+.backdrop-options { gap: 8px; }
+.backdrop-options input {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--strong-line);
+  cursor: pointer;
+}
+.backdrop-options input:is(:checked, .selected) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.backdrop-options input:hover { border-color: var(--primary); }
+.backdrop-options input:focus-visible { box-shadow: 0 0 0 5px rgba(var(--cyan-rgb), .35); }
+.backdrop-options input.checkerboard { background-size: 12px 12px; background-position: 0 0,0 6px,6px -6px,-6px 0; }
+#backdrop-color { background: conic-gradient(#f68b90, #f6d077, #8addcb, #83b6fa, #bf98ee, #f68b90); padding: 4px; }
+#backdrop-color::-webkit-color-swatch-wrapper { padding: 0; }
+#backdrop-color::-webkit-color-swatch { border: 1px solid white; border-radius: 3px; }
+#choose-backdrop { gap: 5px; min-height: 30px; padding: 0 9px; color: var(--text); }
+#choose-backdrop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+#choose-backdrop.selected { border-color: var(--primary); color: var(--primary); }
+.backdrop-hint { color: var(--muted); font-size: 11px; }
+[name="backdrop"][value="white"], [data-backdrop="white"] { background: white; }
+[name="backdrop"][value="gray"], [data-backdrop="gray"] { background: #808080; }
+[name="backdrop"][value="black"], [data-backdrop="black"] { background: black; }
+[name="backdrop"][value="sky"], [data-backdrop="sky"] { background: url("./backdrops/sky.svg") center / cover; }
+[name="backdrop"][value="dusk"], [data-backdrop="dusk"] { background: url("./backdrops/dusk.svg") center / cover; }
+[data-backdrop="image"] { background: var(--surface) center / cover no-repeat; }
+.preview-stage { display: grid; container-type: size; place-items: center; min-height: 0; padding: 16px; background: var(--stage); }
 .checkerboard {
   background-color: var(--check-a);
   background-image: linear-gradient(45deg,var(--check-b) 25%,transparent 25%),linear-gradient(-45deg,var(--check-b) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,var(--check-b) 75%),linear-gradient(-45deg,transparent 75%,var(--check-b) 75%);
@@ -295,17 +333,17 @@ button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   position: relative;
   display: grid;
   place-items: center;
-  width: min(68vh, 92%);
-  max-width: 720px;
+  width: min(100cqh, 100cqw, 720px);
   aspect-ratio: 1;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
   box-shadow: 0 22px 55px var(--shadow);
 }
-.preview-canvas img { display: none; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+.preview-canvas img { position: absolute; inset: 0; display: none; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .preview-canvas img.visible { display: block; }
 .preview-empty { display: grid; gap: 6px; color: var(--muted); text-align: center; }
+.preview-canvas .preview-empty { padding: 14px 20px; background: var(--surface); border: 1px solid var(--line-soft); border-radius: 10px; }
 .dye-preview-empty { background: var(--empty-bg); }
 .preview-empty strong { color: var(--text); }
 .preview-controls { padding: 10px 13px; border-top: 1px solid var(--line-soft); background: var(--surface); }
@@ -541,6 +579,5 @@ dialog > header button { min-height: 28px; padding: 0 9px; }
 
 @media (max-height: 760px) {
   .app-shell { grid-template-rows: 58px 1fr 27px; }
-  .preview-canvas { width: min(61vh,86%); }
   .property-form { max-height: 205px; }
 }

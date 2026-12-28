@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#72b6ef"/><stop offset=".78" stop-color="#e8f8ff"/>
+    </linearGradient>
+    <linearGradient id="grass" x2="0" y2="1">
+      <stop stop-color="#c9e791"/><stop offset="1" stop-color="#65b598"/>
+    </linearGradient>
+    <path id="cloud" d="M0 32q5-15 26-14C37-4 68-9 86 15q19-5 28 10 25-1 31 7Z" fill="#fff"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h640v640H0z"/>
+  <circle cx="488" cy="123" r="66" fill="#fffee6" opacity=".22"/>
+  <circle cx="488" cy="123" r="43" fill="#fffbe3"/>
+  <g opacity=".84">
+    <use href="#cloud" transform="translate(-30 94) scale(1.6)"/>
+    <use href="#cloud" transform="translate(148 166) scale(.75)"/>
+    <use href="#cloud" transform="translate(424 168) scale(1.8)"/>
+    <use href="#cloud" transform="translate(46 252) scale(1.25)"/>
+    <use href="#cloud" transform="translate(389 268) scale(.6)"/>
+  </g>
+  <path fill="#badbdc" d="M0 360l68 15 70-31 102 65 54-9 59 16 113-54 36 16 87-64 51 11v235H0z"/>
+  <path fill="#90c9c4" d="M0 345q60 7 146 65t210 39q215-101 284-67v188H0z"/>
+  <path fill="#80bea0" d="M0 459q155-61 349 9t291-21v134H0z"/>
+  <path fill="#b1da8d" d="M0 467q236 71 423 4t217-42v167H0z"/>
+  <path fill="url(#grass)" d="M0 458q116 17 255 47t385-7v142H0z"/>
+  <path fill="#7bc099" d="M0 561q126-36 309 8T640 541v99H0z" opacity=".6"/>
+  <path fill="none" stroke="#f4f9d6" stroke-width="4" stroke-linecap="round" d="M72 523l4 1m12-7h3m17 48h4m-68 20 7 1m511-37h7m-24 9h7m-10-21h4m51 64 9-1"/>
+</svg>

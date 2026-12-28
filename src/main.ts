@@ -42,7 +42,7 @@ import {
   normalizePlaybackInterval,
 } from "./previewPlayback";
 import { hexToRgb, renderAppShell } from "./ui";
-import { bindTheme } from "./appearance";
+import { bindBackdrop, bindTheme } from "./appearance";
 import "./styles.css";
 
 type AssetInspection = {
@@ -117,6 +117,7 @@ const root = document.querySelector<HTMLDivElement>("#app");
 if (!root) throw new Error("missing #app");
 root.innerHTML = renderAppShell();
 bindTheme(el<HTMLButtonElement>("theme-toggle"));
+bindBackdrop(el("backdrop-controls"), el("preview-canvas"), (message) => toast(message, true));
 
 let project = createEmptyProject();
 let dirty = false;
