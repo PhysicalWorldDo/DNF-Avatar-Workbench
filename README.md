@@ -2,9 +2,15 @@
 
 项目目录：`dnf_avatar_workbench`
 
-当前版本：`0.4.0`
+当前版本：`0.5.0`
 
-发布状态：v0.4.0 线性减淡染色版。
+## v0.5.0 更新
+
+- 独立 IMG 和 NPK 条目支持 BC7、BC7Prep、Oodle 压缩的纹理及调色板帧，兼容 V5 原始像素图集和 LINK 引用。非零旋转标记的 BC7 图集暂不支持。
+- 同一个 IMG 内的帧可以声明不同画布尺寸。工作台分别取最大宽、高，并保留各帧偏移。
+- 顶栏提供浅色和深色切换，首次使用默认深色。
+- 拼合预览上方可选棋盘格、纯白、中灰、纯黑、晴空、暮山、自定义颜色或本地 PNG / JPG / WebP 图片。底图仅供预览，不参与染色、保存或导出。主题和预设底图或底色保存在本机，本地图片仅用于当前窗口。
+- 解码器随 EXE 编译，许可可在底部状态栏查看。输出仍为 ARGB8888 + zlib 多帧 IMG，支持放入新建的单条目 NPK。
 
 ## v0.4.0 更新
 
@@ -85,13 +91,15 @@ DESIGN.md                      详细产品与技术设计
 NPK 索引能力复用相邻项目的
 `../dnf_img_compositor/crates/dnf-assets`。本项目的 Rust FFI 包装位于
 `crates/dnflib`，构建时直接编译最新的
-`E:\DNFAutoPlay\DNFlibrary\dnflib` C 源码，不复制其源文件。
+`E:\DNFAutoPlay\DNFlibrary\dnflib` 中的 C、C++ 和 Rust 源码。可用
+`DNFLIB_SOURCE_DIR` 指定其他完整的 dnflib 目录，需包含
+`src/bc7.cpp`、`codec/oozextract/src` 和 `codec/CODEC_THIRD_PARTY_NOTICES.txt`。
 
 ## 本地开发
 
 要求：
 
-- Rust stable，Windows GNU 工具链
+- Rust stable，Windows GNU 工具链及 MinGW g++（含静态 libstdc++）
 - Node.js 22 或兼容版本
 - npm
 - WebView2 Runtime
@@ -117,6 +125,11 @@ cargo fmt --all -- --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+可选的实包测试使用 `DNF_TEST_BC7_NPK` 指向韩服 `sprite_interface2_profile.NPK`，
+`DNF_TEST_PRIEST_SKIN_NPK` 指向国服 `sprite_character_priest_equipment_avatar_skin.NPK`。
+设置 `DNF_TEST_NPK` 可以额外检查指定包中的所有 IMG 和帧。运行
+`cargo test -p avatar-workbench-core --test real_npk` 时请将 `TEMP` 和 `TMP` 指向项目内独立的临时目录。
 
 桌面烟雾测试：
 
@@ -149,7 +162,7 @@ packaging\run.cmd
 标准 Release 包名：
 
 ```text
-dnf_avatar_workbench-0.4.0-win-x64.zip
+dnf_avatar_workbench-0.5.0-win-x64.zip
 ```
 
 ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
@@ -161,7 +174,7 @@ ZIP 根目录固定包含 `tool.json` 与 `bin/run.cmd`，Release EXE 位于
 完成 `npm run tauri:build` 后，使用固定脚本生成并校验安装包：
 
 ```powershell
-.\scripts\build-release-package.ps1 -Version 0.4.0
+.\scripts\build-release-package.ps1 -Version 0.5.0
 ```
 
 运行时橱窗文件位于 EXE 同级的：
