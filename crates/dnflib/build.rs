@@ -48,9 +48,11 @@ fn main() {
         "src/dnflib.c",
     ];
     let mut build = cc::Build::new();
+    println!("cargo:rerun-if-changed=src/frame_decode.c");
     build
         .include(root.join("include"))
         .include(root.join("src"))
+        .file("src/frame_decode.c")
         .std("c99")
         .warnings(true);
     for source in sources {
@@ -61,10 +63,15 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
         build.file(path);
     }
-    println!(
-        "cargo:rerun-if-changed={}",
-        root.join("include/dnflib.h").display()
-    );
+    for header in [
+        "include/dnflib.h",
+        "src/img.h",
+        "src/pixel.h",
+        "src/palette.h",
+        "src/io_helper.h",
+    ] {
+        println!("cargo:rerun-if-changed={}", root.join(header).display());
+    }
     println!(
         "cargo:rustc-env=DNFLIB_COMPILED_SOURCE_DIR={}",
         root.display()

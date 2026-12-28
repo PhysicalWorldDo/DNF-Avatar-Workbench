@@ -251,7 +251,7 @@ impl Img {
         unsafe { self.raw.as_ref().frame_count.max(0) as usize }
     }
 
-    pub fn frame_metadata(&self, frame_index: usize) -> Result<FrameMetadata> {
+    fn resolve_frame(&self, frame_index: usize) -> Result<usize> {
         let frame_count = self.frame_count();
         if frame_index >= frame_count {
             return Err(DnfLibError::Library(sys::DNF_ERR_INVALID_INDEX));
@@ -266,37 +266,36 @@ impl Img {
                     .ok_or(DnfLibError::Library(sys::DNF_ERR_INVALID_INDEX))?;
                 continue;
             }
-            let width = u32::try_from(frame.w)
-                .ok()
-                .filter(|value| *value > 0)
-                .ok_or(DnfLibError::SizeOverflow)?;
-            let height = u32::try_from(frame.h)
-                .ok()
-                .filter(|value| *value > 0)
-                .ok_or(DnfLibError::SizeOverflow)?;
-            return Ok(FrameMetadata {
-                width,
-                height,
-                x: frame.x,
-                y: frame.y,
-                canvas_width: frame.mw,
-                canvas_height: frame.mh,
-            });
+            return Ok(resolved);
         }
         Err(DnfLibError::Library(sys::DNF_ERR_INVALID_INDEX))
+    }
+
+    pub fn frame_metadata(&self, frame_index: usize) -> Result<FrameMetadata> {
+        let resolved = self.resolve_frame(frame_index)?;
+        let frame = unsafe { &*self.raw.as_ref().frames.add(resolved) };
+        rgba_len(frame.w, frame.h)?;
+        Ok(FrameMetadata {
+            width: frame.w as u32,
+            height: frame.h as u32,
+            x: frame.x,
+            y: frame.y,
+            canvas_width: frame.mw,
+            canvas_height: frame.mh,
+        })
     }
 
     pub fn decode_rgba(&self, frame_index: usize) -> Result<DecodedFrame> {
         // dnflib shares one decoder callback across images, including atlas frames.
         static INITIALIZE: Once = Once::new();
         INITIALIZE.call_once(|| unsafe { sys::dnf_set_oodle_decoder(decode_oodle) });
-        let raw_index = frame_index;
-        let frame_index = i32::try_from(frame_index).map_err(|_| DnfLibError::SizeOverflow)?;
+        let raw_index = self.resolve_frame(frame_index)?;
+        let frame_index = i32::try_from(raw_index).map_err(|_| DnfLibError::SizeOverflow)?;
         let mut rgba = ptr::null_mut();
         let mut width = 0i32;
         let mut height = 0i32;
         check(unsafe {
-            sys::dnf_image_decode_limited(
+            sys::workbench_decode_frame(
                 self.raw.as_ptr(),
                 frame_index,
                 DECODE_WORKING_BYTES,

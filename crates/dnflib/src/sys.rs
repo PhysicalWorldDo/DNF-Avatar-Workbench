@@ -99,7 +99,7 @@ unsafe extern "C" {
         out_size: *mut usize,
     ) -> DnfError;
     pub fn dnf_img_free(img: *mut ImgFile);
-    pub fn dnf_image_decode_limited(
+    pub fn workbench_decode_frame(
         img: *mut ImgFile,
         frame_index: c_int,
         max_working_bytes: usize,
