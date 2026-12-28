@@ -305,6 +305,7 @@ export function renderAppShell(): string {
         <span class="status-spacer"></span>
         <span id="status-sources">来源 0</span>
         <span id="status-queue">队列 0</span>
+        <button id="show-codec-notices" type="button">解码器许可</button>
         <span>本地模式 · 禁止上传</span>
       </footer>
     </div>
@@ -357,6 +358,14 @@ export function renderAppShell(): string {
         <button data-close-export>取消</button>
         <button id="confirm-export" class="primary">导出一个 IMG</button>
       </footer>
+    </dialog>
+
+    <dialog id="codec-dialog" aria-labelledby="codec-title">
+      <header>
+        <strong id="codec-title">纹理解码器 · 第三方许可</strong>
+        <form method="dialog"><button aria-label="关闭许可">×</button></form>
+      </header>
+      <pre id="codec-text"></pre>
     </dialog>
 
     <div id="toast-stack" class="toast-stack" aria-live="polite"></div>

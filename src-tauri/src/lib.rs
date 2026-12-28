@@ -143,6 +143,11 @@ fn wardrobe_delete(card_id: String) -> Result<WardrobeStore, String> {
 }
 
 #[tauri::command]
+fn codec_notices() -> &'static str {
+    avatar_workbench_core::CODEC_NOTICES
+}
+
+#[tauri::command]
 fn smoke_test_command() -> Result<SmokePayload, String> {
     smoke_test().map_err(|error| error.to_string())
 }
@@ -168,6 +173,7 @@ pub fn run() {
             wardrobe_list,
             wardrobe_save,
             wardrobe_delete,
+            codec_notices,
             smoke_test_command
         ])
         .run(tauri::generate_context!())

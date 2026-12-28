@@ -1464,6 +1464,14 @@ async function confirmExport(): Promise<void> {
 }
 
 function attachEvents(): void {
+  el("show-codec-notices").addEventListener("click", async () => {
+    try {
+      el("codec-text").textContent = await invoke<string>("codec_notices");
+      el<HTMLDialogElement>("codec-dialog").showModal();
+    } catch (error) {
+      toast(String(error), true);
+    }
+  });
   document.querySelectorAll<HTMLButtonElement>(".page-tab").forEach((button) =>
     button.addEventListener("click", () => switchPage(button.dataset.page ?? "compose")));
   document.querySelectorAll<HTMLButtonElement>('[data-import="npk"]').forEach((button) => button.addEventListener("click", () => void importNpk()));
