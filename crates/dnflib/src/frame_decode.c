@@ -18,16 +18,19 @@ static int is_placeholder(const ImgFile *img, const ImageFrame *f) {
 static DnfError unpack_pixels(const uint8_t *data, size_t len, size_t expected,
                               size_t limit, uint8_t **raw, size_t *raw_len) {
     if (expected > limit) return DNF_ERR_LIMIT_EXCEEDED;
-    /* Rotated zlib streams can start with the same 8C/CC marker as Oodle. */
-    DnfError e = dnf_zlib_decompress_limited(data, len, limit, raw, raw_len);
-    if (e == DNF_ERR_DECOMPRESS && dnf_is_oodle_payload(data, len))
-        return dnf_texture_decompress_limited(data, len, expected, limit, raw, raw_len);
+    /* Rotated zlib may start with 8C/CC, and a valid Oodle stream may contain
+     * a false zlib header. Bound the probe to pixels plus rotation scratch. */
+    size_t probe = len <= (limit - expected) / 2 ? expected + 2 * len : limit;
+    DnfError e = dnf_zlib_decompress_limited(data, len, probe, raw, raw_len);
     if (e == DNF_OK && *raw_len != expected) {
         free(*raw);
         *raw = NULL;
         *raw_len = 0;
-        return DNF_ERR_INVALID_FORMAT;
+        e = DNF_ERR_DECOMPRESS;
     }
+    if ((e == DNF_ERR_DECOMPRESS || e == DNF_ERR_LIMIT_EXCEEDED) &&
+        dnf_is_oodle_payload(data, len))
+        return dnf_texture_decompress_limited(data, len, expected, limit, raw, raw_len);
     return e;
 }
 

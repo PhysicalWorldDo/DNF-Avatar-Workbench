@@ -138,6 +138,18 @@ fn direct_and_palette_oodle_use_their_own_pixel_sizes() {
 }
 
 #[test]
+fn embedded_zlib_stream_does_not_hide_an_oodle_block() {
+    // The first 12 bytes of these 16 palette indices are also a zlib stream
+    // that expands to 100 zeroes, far larger than the expected pixel count.
+    let block = [
+        0xcc, 0x0c, 0x78, 0x9c, 0x63, 0x60, 0xa0, 0x3d, 0, 0, 0, 0x64, 0, 1, 2, 3, 4, 5,
+    ];
+    let img = Img::open_bytes(&pixel_img(4, 200, 4, &block)).unwrap();
+    let expected: Vec<_> = block[2..].iter().flat_map(|&i| [i, 0, 0, 255]).collect();
+    assert_eq!(img.decode_rgba(0).unwrap().pixels, expected);
+}
+
+#[test]
 fn rotated_zlib_with_an_oodle_prefix_remains_decodable() {
     // Avatar Studio's rotated zlib regression vector.
     let stored = [
