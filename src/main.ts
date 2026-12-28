@@ -42,6 +42,7 @@ import {
   normalizePlaybackInterval,
 } from "./previewPlayback";
 import { hexToRgb, renderAppShell } from "./ui";
+import { bindTheme } from "./appearance";
 import "./styles.css";
 
 type AssetInspection = {
@@ -115,6 +116,7 @@ type QueuePointerDrag = {
 const root = document.querySelector<HTMLDivElement>("#app");
 if (!root) throw new Error("missing #app");
 root.innerHTML = renderAppShell();
+bindTheme(el<HTMLButtonElement>("theme-toggle"));
 
 let project = createEmptyProject();
 let dirty = false;

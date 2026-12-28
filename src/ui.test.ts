@@ -25,6 +25,8 @@ for (const text of [
 
 assert.equal((html.match(/data-import="npk"/g) ?? []).length, 1);
 assert.equal((html.match(/data-import="img"/g) ?? []).length, 1);
+assert.ok(html.includes('id="theme-toggle"'));
+assert.ok(stylesSource.includes(':root[data-theme="light"]'));
 assert.ok(html.includes('<button id="save-to-wardrobe">保存到橱窗</button>'));
 assert.ok(!html.includes('id="save-project"'));
 assert.ok(mainSource.includes("async function saveCurrentToWardrobe"));
