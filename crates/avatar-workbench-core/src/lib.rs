@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+pub use dnflib::CODEC_NOTICES;
+
 const DYE_COLOR_BLOCK_LIMIT: usize = 512;
 const THUMBNAIL_MAX_DIMENSION: u32 = 96;
 

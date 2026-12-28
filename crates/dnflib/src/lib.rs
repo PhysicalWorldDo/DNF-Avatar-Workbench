@@ -1,10 +1,19 @@
 use std::ffi::{c_void, CString};
+use std::io::Cursor;
 use std::path::Path;
 use std::ptr::{self, NonNull};
+use std::sync::Once;
 
 use thiserror::Error;
 
 mod sys;
+
+const DECODE_WORKING_BYTES: usize = 256 << 20;
+
+pub const CODEC_NOTICES: &str = include_str!(concat!(
+    env!("DNFLIB_COMPILED_SOURCE_DIR"),
+    "/codec/CODEC_THIRD_PARTY_NOTICES.txt"
+));
 
 #[derive(Debug, Error)]
 pub enum DnfLibError {
@@ -278,15 +287,19 @@ impl Img {
     }
 
     pub fn decode_rgba(&self, frame_index: usize) -> Result<DecodedFrame> {
+        // dnflib shares one decoder callback across images, including atlas frames.
+        static INITIALIZE: Once = Once::new();
+        INITIALIZE.call_once(|| unsafe { sys::dnf_set_oodle_decoder(decode_oodle) });
         let raw_index = frame_index;
         let frame_index = i32::try_from(frame_index).map_err(|_| DnfLibError::SizeOverflow)?;
         let mut rgba = ptr::null_mut();
         let mut width = 0i32;
         let mut height = 0i32;
         check(unsafe {
-            sys::dnf_image_decode(
+            sys::dnf_image_decode_limited(
                 self.raw.as_ptr(),
                 frame_index,
+                DECODE_WORKING_BYTES,
                 &mut rgba,
                 &mut width,
                 &mut height,
@@ -312,6 +325,37 @@ impl Img {
             raw: NonNull::new(raw).ok_or(DnfLibError::Library(sys::DNF_ERR_OOM))?,
         })
     }
+}
+
+// dnflib owns both buffers. Never let a Rust unwind cross the C callback boundary.
+unsafe extern "C" fn decode_oodle(
+    input: *const u8,
+    input_len: usize,
+    output: *mut u8,
+    output_len: usize,
+) -> isize {
+    const LIMIT: usize = 128 << 20;
+    if input.is_null()
+        || output.is_null()
+        || !(2..=LIMIT).contains(&input_len)
+        || !(1..=LIMIT).contains(&output_len)
+    {
+        return -1;
+    }
+    std::panic::catch_unwind(|| {
+        let source = unsafe { std::slice::from_raw_parts(input, input_len) };
+        // The C buffer is freshly allocated, and the decoder reads prior output.
+        let destination = unsafe {
+            output.write_bytes(0, output_len);
+            std::slice::from_raw_parts_mut(output, output_len)
+        };
+        let mut cursor = Cursor::new(source);
+        match oozextract::Extractor::new().read(&mut cursor, destination) {
+            Ok(n) if n == output_len && cursor.position() == input_len as u64 => n as isize,
+            _ => -1,
+        }
+    })
+    .unwrap_or(-1)
 }
 
 impl Drop for Img {

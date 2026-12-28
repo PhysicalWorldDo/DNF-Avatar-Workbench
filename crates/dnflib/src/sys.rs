@@ -60,6 +60,9 @@ pub struct NpkFile {
 }
 
 unsafe extern "C" {
+    pub fn dnf_set_oodle_decoder(
+        decoder: unsafe extern "C" fn(*const u8, usize, *mut u8, usize) -> isize,
+    );
     pub fn dnf_npk_create(out: *mut *mut NpkFile) -> DnfError;
     pub fn dnf_npk_add_entry(
         npk: *mut NpkFile,
@@ -96,9 +99,10 @@ unsafe extern "C" {
         out_size: *mut usize,
     ) -> DnfError;
     pub fn dnf_img_free(img: *mut ImgFile);
-    pub fn dnf_image_decode(
+    pub fn dnf_image_decode_limited(
         img: *mut ImgFile,
         frame_index: c_int,
+        max_working_bytes: usize,
         out_rgba: *mut *mut u8,
         out_w: *mut c_int,
         out_h: *mut c_int,

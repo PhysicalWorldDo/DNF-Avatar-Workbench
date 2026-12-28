@@ -1,0 +1,23 @@
+# Library-only manifest for dnflib's patched oozextract. Its upstream manifest
+# also declares CLI/benchmark targets that are not distributed with dnflib.
+[package]
+name = "oozextract"
+version = "0.5.5"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "../../../../../../DNFlibrary/dnflib/codec/oozextract/src/lib.rs"
+
+[dependencies]
+bytemuck = "1.19.0"
+bytes = "1.8.0"
+futures = "0.3.31"
+log = "0.4.22"
+wide = "0.7.28"
+
+[lints.rust]
+# The external crate's non-verbose error path discards a captured variable.
+unused_variables = "allow"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nightly)', 'cfg(feature, values("async", "tokio", "wasm", "x86_sse", "verbose_errors"))'] }

@@ -70,4 +70,42 @@ fn main() {
         root.display()
     );
     build.compile("dnflib");
+
+    for file in [
+        "src/bc7.cpp",
+        "codec/Bc7Prep.h",
+        "codec/bcdec/bcdec.h",
+        "codec/CODEC_THIRD_PARTY_NOTICES.txt",
+    ] {
+        println!("cargo:rerun-if-changed={}", root.join(file).display());
+    }
+    let mut bc7 = cc::Build::new();
+    bc7.cpp(true)
+        .include(root.join("include"))
+        .file(root.join("src/bc7.cpp"))
+        .warnings(false)
+        .std("c++14");
+    let target = std::env::var("TARGET").expect("Cargo target");
+    if target.ends_with("windows-msvc") {
+        bc7.flag("/EHsc");
+    } else if target.ends_with("windows-gnu") {
+        // Do not require a MinGW installation on the user's machine.
+        let output = bc7
+            .get_compiler()
+            .to_command()
+            .arg("-print-file-name=libstdc++.a")
+            .output()
+            .expect("locate static C++ runtime");
+        let runtime = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+        assert!(
+            output.status.success() && runtime.is_file(),
+            "static C++ runtime not found"
+        );
+        println!(
+            "cargo:rustc-link-search=native={}",
+            runtime.parent().unwrap().display()
+        );
+        bc7.cpp_link_stdlib_static(true);
+    }
+    bc7.compile("dnflib_bc7");
 }

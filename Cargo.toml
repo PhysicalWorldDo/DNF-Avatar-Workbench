@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*", "src-tauri"]
+exclude = ["crates/dnflib/oozextract"]
 resolver = "2"
 
 [workspace.package]

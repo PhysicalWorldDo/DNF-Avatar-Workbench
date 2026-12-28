@@ -7,6 +7,7 @@ links = "dnflib"
 
 [dependencies]
 encoding_rs = "0.8"
+oozextract = { path = "oozextract" }
 thiserror.workspace = true
 
 [build-dependencies]
