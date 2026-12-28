@@ -263,6 +263,43 @@ fn missing_declared_canvas_is_inferred_from_frame_geometry() {
 }
 
 #[test]
+fn mixed_frame_canvases_use_axis_maxima_and_keep_frame_positions() {
+    let directory = tempfile::tempdir().expect("temp directory");
+    let path = directory.path().join("mixed.img");
+    let mut builder = ImgBuilder::new().expect("IMG builder");
+    for (width, height) in [(8, 2), (3, 7)] {
+        builder
+            .add_frame_rgba(
+                &[255; 4],
+                1,
+                1,
+                width - 1,
+                height - 1,
+                width,
+                height,
+                ImageFormat::Argb8888,
+                Compression::Zlib,
+            )
+            .expect("positioned frame");
+    }
+    builder.add_link_frame(0).expect("linked frame");
+    builder.save_file(&path).expect("save mixed canvas IMG");
+
+    let mut asset = inspect_standalone_img(&path).expect("inspect IMG").asset;
+    assert_eq!((asset.canvas.width, asset.canvas.height), (8, 7));
+    let page = load_asset_frame_page(&asset, 0, 3).expect("preview mixed frames");
+    let positions: Vec<_> = page.frames.iter().map(|frame| (frame.x, frame.y)).collect();
+    assert_eq!(positions, [(7, 1), (2, 6), (7, 1)]);
+    for frame in page.frames {
+        assert_eq!((frame.canvas_width, frame.canvas_height), (8, 7));
+    }
+
+    asset.canvas.height = 8;
+    let error = load_asset_frame_page(&asset, 0, 1).expect_err("reject stale canvas");
+    assert!(error.to_string().contains("source canvas changed"));
+}
+
+#[test]
 fn negative_declared_canvas_is_rejected_as_invalid_metadata() {
     let directory = tempfile::tempdir().expect("temp directory");
     let img_path = directory.path().join("negative-canvas.img");

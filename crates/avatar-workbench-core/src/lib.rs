@@ -30,8 +30,6 @@ pub enum WorkbenchError {
     SizeOverflow,
     #[error("IMG contains no frames")]
     EmptyImg,
-    #[error("IMG frames do not share one logical canvas")]
-    InconsistentCanvas,
     #[error("NPK entry {0} is outside the archive index")]
     EntryOutOfRange(usize),
     #[error("NPK entry {0} is not an IMG resource")]
@@ -716,7 +714,6 @@ pub fn load_project_sources(
         let mut frames = Vec::with_capacity(image.frame_count());
         for frame_index in 0..image.frame_count() {
             let decoded = image.decode_rgba(frame_index)?;
-            verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
             frames.push(SourceFrame {
                 width: decoded.width,
                 height: decoded.height,
@@ -751,7 +748,6 @@ pub fn load_asset_frame_page(
     let frames = (start_index..end)
         .map(|frame_index| {
             let decoded = image.decode_rgba(frame_index)?;
-            let canvas = verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
             let png = encode_png(decoded.width, decoded.height, &decoded.pixels)?;
             Ok(FrameThumbnail {
                 frame_index,
@@ -759,9 +755,9 @@ pub fn load_asset_frame_page(
                 height: decoded.height,
                 x: decoded.x,
                 y: decoded.y,
-                canvas_width: i32::try_from(canvas.width)
+                canvas_width: i32::try_from(asset.canvas.width)
                     .map_err(|_| WorkbenchError::SizeOverflow)?,
-                canvas_height: i32::try_from(canvas.height)
+                canvas_height: i32::try_from(asset.canvas.height)
                     .map_err(|_| WorkbenchError::SizeOverflow)?,
                 data_url: format!(
                     "data:image/png;base64,{}",
@@ -781,7 +777,6 @@ pub fn inspect_asset_color_blocks(asset: &Asset) -> Result<Vec<DyeColorBlock>, W
     let image = open_asset_image(asset)?;
     for frame_index in 0..image.frame_count() {
         let decoded = image.decode_rgba(frame_index)?;
-        verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
         let mut counts = HashMap::<[u8; 4], u64>::new();
         for pixel in decoded.pixels.chunks_exact(4) {
             if pixel[3] == 0 {
@@ -876,7 +871,6 @@ pub fn preview_project_frame(
             continue;
         };
         let decoded = image.decode_rgba(source_index)?;
-        verify_decoded_canvas(asset, decoded.canvas_width, decoded.canvas_height)?;
         let source = SourceFrame {
             width: decoded.width,
             height: decoded.height,
@@ -1014,9 +1008,6 @@ fn inspect_image(
     kind: SourceKind,
 ) -> Result<AssetInspection, WorkbenchError> {
     let frame_count = image.frame_count();
-    if frame_count == 0 {
-        return Err(WorkbenchError::EmptyImg);
-    }
     let canvas = effective_canvas(&image)?;
     let mut thumbnail_data_url = None;
     let mut thumbnail_frame_index = None;
@@ -1059,63 +1050,31 @@ fn inspect_image(
 }
 
 fn effective_canvas(image: &Img) -> Result<CanvasSize, WorkbenchError> {
-    let mut declared_width = None;
-    let mut declared_height = None;
-    let mut inferred_width = 0_i64;
-    let mut inferred_height = 0_i64;
-
+    if image.frame_count() == 0 {
+        return Err(WorkbenchError::EmptyImg);
+    }
+    // Atlas frames can declare different logical sizes. Keep their original offsets
+    // and use one canvas large enough for every frame in the asset.
+    let mut width = 0;
+    let mut height = 0;
     for frame_index in 0..image.frame_count() {
-        let metadata = image.frame_metadata(frame_index)?;
-        merge_declared_dimension(&mut declared_width, metadata.canvas_width)?;
-        merge_declared_dimension(&mut declared_height, metadata.canvas_height)?;
-        inferred_width = inferred_width.max(inferred_extent(metadata.x, metadata.width));
-        inferred_height = inferred_height.max(inferred_extent(metadata.y, metadata.height));
+        let frame = image.frame_metadata(frame_index)?;
+        width = width.max(frame_extent(frame.canvas_width, frame.x, frame.width)?);
+        height = height.max(frame_extent(frame.canvas_height, frame.y, frame.height)?);
     }
-
-    Ok(CanvasSize {
-        width: effective_canvas_dimension(declared_width, inferred_width)?,
-        height: effective_canvas_dimension(declared_height, inferred_height)?,
-    })
+    Ok(CanvasSize { width, height })
 }
 
-fn merge_declared_dimension(
-    declared: &mut Option<i32>,
-    candidate: i32,
-) -> Result<(), WorkbenchError> {
-    if candidate == 0 {
-        return Ok(());
-    }
-    if candidate < 0 {
-        return Err(WorkbenchError::SizeOverflow);
-    }
-    if declared.is_some_and(|value| value != candidate) {
-        return Err(WorkbenchError::InconsistentCanvas);
-    }
-    *declared = Some(candidate);
-    Ok(())
-}
-
-fn inferred_extent(offset: i32, frame_size: u32) -> i64 {
-    i64::from(frame_size).max(i64::from(offset.max(0)) + i64::from(frame_size))
-}
-
-fn effective_canvas_dimension(declared: Option<i32>, inferred: i64) -> Result<u32, WorkbenchError> {
-    let dimension = declared.map(i64::from).unwrap_or(inferred);
-    i32::try_from(dimension)
-        .ok()
-        .and_then(|value| u32::try_from(value).ok())
-        .filter(|value| *value > 0)
-        .ok_or(WorkbenchError::SizeOverflow)
-}
-
-fn decoded_canvas_dimension(declared: i32, inferred: u32) -> Result<u32, WorkbenchError> {
-    if declared == 0 {
-        Ok(inferred)
-    } else if declared < 0 {
-        Err(WorkbenchError::SizeOverflow)
+fn frame_extent(declared: i32, offset: i32, size: u32) -> Result<u32, WorkbenchError> {
+    let extent = if declared == 0 {
+        i32::try_from(size)
+            .ok()
+            .and_then(|size| size.checked_add(offset.max(0)))
+            .ok_or(WorkbenchError::SizeOverflow)?
     } else {
-        u32::try_from(declared).map_err(|_| WorkbenchError::SizeOverflow)
-    }
+        declared
+    };
+    u32::try_from(extent).map_err(|_| WorkbenchError::SizeOverflow)
 }
 
 fn open_asset_image(asset: &Asset) -> Result<Img, WorkbenchError> {
@@ -1150,18 +1109,7 @@ fn open_asset_image(asset: &Asset) -> Result<Img, WorkbenchError> {
             image.frame_count()
         )));
     }
-    Ok(image)
-}
-
-fn verify_decoded_canvas(
-    asset: &Asset,
-    canvas_width: i32,
-    canvas_height: i32,
-) -> Result<CanvasSize, WorkbenchError> {
-    let actual = CanvasSize {
-        width: decoded_canvas_dimension(canvas_width, asset.canvas.width)?,
-        height: decoded_canvas_dimension(canvas_height, asset.canvas.height)?,
-    };
+    let actual = effective_canvas(&image)?;
     if actual != asset.canvas {
         return Err(WorkbenchError::Verification(format!(
             "source canvas changed for '{}': expected {}×{}, got {}×{}",
@@ -1172,7 +1120,7 @@ fn verify_decoded_canvas(
             actual.height
         )));
     }
-    Ok(actual)
+    Ok(image)
 }
 
 fn build_output_img(
